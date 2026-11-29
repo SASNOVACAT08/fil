@@ -52,7 +52,7 @@ Deux agents qui modifient la même ligne obtiennent un conflit qu'on résout dan
 
 ## Documentation
 
-La documentation complète, en anglais et en français, est dans [`docs/`](docs/) ; pour la lire en local :
+La documentation complète, en anglais et en français, est en ligne sur **https://sasnovacat08.github.io/fil/fr/**. Ses sources sont dans [`docs/`](docs/) ; pour la lire en local :
 
 ```bash
 cd docs && npm install && npm run dev    # http://localhost:3000/fr

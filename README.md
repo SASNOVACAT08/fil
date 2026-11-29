@@ -52,7 +52,7 @@ Two agents editing the same line get a conflict they resolve in the file, withou
 
 ## Documentation
 
-The full documentation, in English and French, is in [`docs/`](docs/); to read it locally:
+The full documentation, in English and French, is online at **https://sasnovacat08.github.io/fil/**. Its sources are in [`docs/`](docs/); to read it locally:
 
 ```bash
 cd docs && npm install && npm run dev    # http://localhost:3000

@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "build": "next build",
+    "build:pages": "STATIC_EXPORT=1 next build && cp -R out/en/. out/ && cp -R out/llms.mdx/. out/",
     "dev": "next dev",
     "start": "next start",
     "types:check": "next typegen && tsc --noEmit"

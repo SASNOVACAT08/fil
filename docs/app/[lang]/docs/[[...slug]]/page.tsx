@@ -19,7 +19,7 @@ export default async function Page(props: PageProps<'/[lang]/docs/[[...slug]]'>)
   if (!page) notFound();
 
   const MDX = page.data.body;
-  const markdownUrl = `${page.url}.md`;
+  const markdownUrl = `${process.env.NEXT_PUBLIC_BASE_PATH}${page.url}.md`;
 
   return (
     <DocsPage toc={page.data.toc} full={page.data.full}>

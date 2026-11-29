@@ -1,0 +1,47 @@
+---
+title: Human review
+description: fil review ranks what was landed by risk, so you review the intent rather than every line.
+---
+
+When agents land hundreds of changes a day, nobody reads every line. `fil review` lists what was landed on a trunk over a period, **from most to least risky**, with the reasons.
+
+```bash
+fil review                    # last 24 h on main
+fil review --since 7d --trunk api
+fil --json review --since all
+```
+
+`--since` accepts `30m`, `24h`, `7d`, `all` or a unix timestamp.
+
+```text
+3 changeset(s) on main
+[high  ] d78feb43c09f erin (+1 -22) Rotate keys weekly; drop old file
+           - touches sensitive path crates/core/
+           - deletes 1 file(s)
+[low   ] 898b28b0e338 alice (+3 -0) Document the agent workflow
+```
+
+## Sensitive paths: `.filreview`
+
+A `.filreview` file at the root of the repository (read at the head of the trunk) lists path prefixes, one per line:
+
+```text title=".filreview"
+crates/core
+migrations
+.github
+```
+
+## The signals
+
+| Signal | Points |
+| --- | --- |
+| touches a sensitive path (by prefix) | +5 |
+| modifies `.filsecrets` (the list of exceptions to the [secrets firewall](/docs/guides/secrets)) | +5 |
+| resolves merge conflicts (`provenance.conflicts`) | +3 |
+| more than 500 lines changed | +3 |
+| makes a file executable | +2 |
+| deletes files | +2 |
+| between 150 and 500 lines | +1 |
+| binary files changed | +1 |
+
+**High** risk from 5 points, **medium** from 2 to 4, **low** below that. The same view is in the *Review* tab of [the web UI](/docs/guides/web-ui).

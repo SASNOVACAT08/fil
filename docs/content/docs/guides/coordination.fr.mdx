@@ -1,0 +1,81 @@
+---
+title: Claims et land vérifié
+description: Éviter que deux agents fassent le même travail, et que deux changements corrects cassent une fois réunis.
+---
+
+Une fusion sans conflit ne garantit pas un résultat correct, et un conflit découvert à l'intégration arrive trop tard : les deux agents ont déjà fait le travail. fil propose deux garde-fous complémentaires.
+
+| Problème | Outil | Moment |
+| --- | --- | --- |
+| Deux agents font le même travail, ou des modifications qui vont s'écraser | **claims** | **avant** de commencer |
+| Deux changements passent leurs tests séparément mais cassent une fois réunis | **land vérifié** | **au moment** d'intégrer |
+
+## Claims
+
+Un claim dit : « je travaille sur ce chemin, pendant tant de temps, pour faire ceci ».
+
+```bash
+fil claim 'src/auth/**' --ttl 30m --intent "Rewrite the login flow"
+fil claims                         # les claims actifs de tous les agents
+fil unclaim src/auth               # libère un claim (tous, sans argument)
+```
+
+- **Un land réussi libère tous les claims du workspace** : le travail réclamé est arrivé sur le trunk.
+- **Un chemin couvre tout ce qu'il contient** : `src/auth`, `src/auth/` et `src/auth/**` sont équivalents.
+- **Réclamer un chemin déjà pris** par un autre agent échoue avec le **code 4** et dit qui le détient, pour combien de temps encore, et pourquoi :
+  ```text
+  error: src/auth/login.rs is claimed by alice for 29m more: Rewrite the login flow (pick other work, wait, or coordinate with them)
+  ```
+- **Intégrer sur un chemin réclamé par un autre** est refusé de la même façon (code 4). `fil land --force-claims` passe outre, en connaissance de cause.
+- **Les claims expirent** (`--ttl`, 30 minutes par défaut) : un agent planté ne bloque personne longtemps. Relancer `fil claim` sur le même chemin prolonge le claim.
+- Deux agents qui réclament le même chemin au même moment : un verrou global garantit qu'un seul l'obtient.
+- Les claims ne servent qu'à **coordonner des agents** : ils n'empêchent personne de modifier ses propres fichiers.
+
+Les claims actifs apparaissent sur les cartes de l'onglet *Agents* de [l'interface web](/fr/docs/guides/web-ui).
+
+## Land vérifié
+
+```bash
+fil land --verify "cargo test" [--verify-timeout 10m]
+```
+
+Avant de déplacer le trunk, fil construit **l'arbre qui serait réellement intégré** (le travail de l'agent, fusionné avec tout ce que les autres ont intégré entre-temps), et y lance la commande.
+
+- La commande **réussit** : le trunk avance. Le changeset en tête porte une **attestation** dans sa provenance : `verify.cmd` (la commande), `verify.tree` (empreinte de l'arbre vérifié) et `verify.ms` (la durée). L'interface web l'affiche avec un badge « ✓ verified ».
+- La commande **échoue ou dépasse le délai** : **rien ne bouge**, `land` sort avec le **code 3**, et la fin de la sortie (40 lignes) est rendue à l'agent pour qu'il corrige.
+- **Un autre agent intègre pendant la vérification** : le rebase est refait et la vérification relancée sur le nouvel arbre. Ce qui est vérifié est toujours exactement ce qui est intégré.
+
+### Le cas qu'une fusion de texte ne voit pas
+
+```text
+main : x = 1, y = 1        règle des tests : x et y ne doivent pas valoir 2 tous les deux
+alice : x = 2   → tests OK → intégré
+bob   : y = 2   → tests OK sur son arbre (x = 1, y = 2)
+                → fusion propre (fichiers différents)
+                → mais l'arbre fusionné (x = 2, y = 2) échoue : land --verify refuse, code 3
+```
+
+C'est précisément le cas que les merge queues appellent un *conflit sémantique*, sauf qu'ici chaque agent vérifie lui-même, sans file d'attente centrale.
+
+### Rapide grâce à un dossier gardé entre les runs
+
+La vérification tourne dans `.fil/verify/<workspace>/`, **gardé entre deux runs** :
+
+- les fichiers listés dans `.filignore` (`target/`, `node_modules/`…) sont conservés, donc **les builds restent incrémentaux** ;
+- tous les autres fichiers sont remis exactement dans l'état de l'arbre à vérifier, quoi qu'ait laissé le run précédent.
+
+La variable d'environnement `FIL_VERIFY=1` est définie pendant la commande.
+
+<Callout type="warn">
+  En cas de délai dépassé, fil tue le shell (`sh -c`), mais pas forcément les processus qu'il a lancés.
+</Callout>
+
+## Codes de sortie
+
+| Code | Sens |
+| --- | --- |
+| `0` | succès |
+| `1` | erreur |
+| `2` | conflit de fusion (`land`) |
+| `3` | vérification échouée ou délai dépassé (`land --verify`) |
+| `4` | chemin réclamé par un autre agent (`claim`, `land`) |

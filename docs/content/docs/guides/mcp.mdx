@@ -1,0 +1,132 @@
+---
+title: MCP server
+description: Connect fil to Claude Code, Cursor, or any MCP client.
+---
+
+`fil mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server that talks over stdio (JSON-RPC 2.0, one message per line). Agents use fil through typed tools, without going through a shell.
+
+## Installation
+
+The server runs **inside the agent's workspace**: that is what gives the agent its identity.
+
+<Tabs items={["Claude Code", ".mcp.json", "Other directory"]}>
+<Tab value="Claude Code">
+
+```bash
+cd work/alice
+claude mcp add fil -- fil mcp
+```
+
+</Tab>
+<Tab value=".mcp.json">
+
+```json title="work/alice/.mcp.json"
+{
+  "mcpServers": {
+    "fil": { "command": "fil", "args": ["mcp"] }
+  }
+}
+```
+
+Add `.mcp.json` to `.filignore` if you don't want it versioned.
+
+</Tab>
+<Tab value="Other directory">
+
+```json
+{ "mcpServers": { "fil": { "command": "fil", "args": ["mcp", "--dir", "/path/to/work/alice"] } } }
+```
+
+</Tab>
+</Tabs>
+
+The server sends the client **instructions** (never run git, the claim → ship loop (or commit then land), what each failure means), which the client adds to the agent's context.
+
+## Tools
+
+| Tool | Arguments | Read-only |
+| --- | --- | --- |
+| `status` | — | |
+| `commit` | `message`, `intent`, `trace`, `meta[]` | |
+| `why` | `path`, `line`, `rev` | ✓ |
+| `trace` | `rev`, `full` | ✓ |
+| `land` | `verify`, `verify_timeout`, `with[]`, `force_claims` | |
+| `ship` | `message`, `intent`, `trace`, `meta[]`, `verify`, `verify_timeout`, `force_claims` (commit then land) | |
+| `claim` | `paths[]`, `ttl`, `intent` | |
+| `unclaim` | `paths[]` | |
+| `claims` | — | ✓ |
+| `log` | `rev`, `n` | ✓ |
+| `show` | `rev`, `names`, `full` | ✓ |
+| `diff` | `from`, `to`, `names`, `full` | ✓ |
+| `cat` | `rev`, `path` | ✓ |
+| `ls` | `rev` | ✓ |
+| `resolve` | `paths[]` | |
+| `expand` | `paths[]` | |
+| `undo` | `op` | |
+| `oplog` | `n` | ✓ |
+| `review` | `since`, `trunk` | ✓ |
+
+Read-only tools carry the `readOnlyHint` annotation: a client can allow them without asking.
+
+## How it works
+
+- **Each tool is a fil command.** The call is translated into command-line arguments and runs through the same code as the CLI, in the same process. The behavior is identical: automatic snapshot, default limits, token-efficient text output.
+- **Failures are tool results**, with `isError: true`, so the agent reads them and reacts. A last line explains the exit code:
+
+```text
+alice: verification failed (exit 1), main not moved
+boom
+[exit 3: verification failed: the trunk did not move]
+```
+
+- Unknown arguments are rejected. Values starting with `-` cannot be mistaken for options.
+- Accepted protocol versions: `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`.
+
+## Code mode: `--structured`
+
+In *code mode* ([Cloudflare](https://blog.cloudflare.com/code-mode/), [Anthropic](https://www.anthropic.com/engineering/code-execution-with-mcp)), the agent doesn't call tools one by one: it writes code that calls them, and only the final result comes back into its context. That requires results that code can read:
+
+```bash
+claude mcp add fil -- fil mcp --structured
+```
+
+- Each result is a **JSON object** (`structuredContent`), also copied as text for clients that only read text.
+- It always contains an **`exit`** field (0 to 5, like the [exit codes](/docs/reference/cli)), plus an `error` field on failure. A list goes in `items`. The raw content of a file (`cat`) is in `text`.
+- **Only `exit: 1` (a real error) is marked `isError`.** A conflict (2), a failed verification (3) or a taken claim (4) are normal outcomes that the code tests for, not exceptions that interrupt it.
+
+```ts title="What an agent can write in code mode"
+const mine = await fil.claim({ paths: ["src/auth"], intent: "Rewrite login" });
+if (mine.exit === 4) return "src/auth is taken: " + mine.error;
+
+// … edits …
+await fil.commit({ message: "Rewrite login flow" });
+
+for (let attempt = 0; attempt < 3; attempt++) {
+  const r = await fil.land({ verify: "cargo test" });
+  // empty fields are omitted: no `landed` means nothing was landed
+  if (r.exit === 0) return `landed ${(r.workspaces[0].landed ?? []).length} changeset(s)`;
+  if (r.exit === 3) return "tests fail on merged code:\n" + r.workspaces[0].verify.output;
+  if (r.exit === 2) {
+    const files = r.workspaces[0].conflicts;   // resolve these, then retry
+    // … resolve the files …
+    await fil.commit({ message: `Resolve conflicts in ${files.join(", ")}` });
+  }
+}
+```
+
+The intermediate steps (the attempts, the conflict lists, the test output) never pass through the model's context.
+
+### Output schemas
+
+In `--structured` mode, each tool advertises an **`outputSchema`** in `tools/list`, and every result conforms to it. An API generated from these schemas (like Cloudflare Code Mode's TypeScript) is therefore **typed**: `r.workspaces[0].conflicts` is a `string[]`, `r.exit` a `number`, `risk` is `"high" | "medium" | "low"`.
+
+- Only `exit` is required: empty fields are omitted, so everything else is optional (`landed?: string[]`).
+- Objects are **closed** (`additionalProperties: false`): the generated types are exact, with no index signature.
+- A test validates every result of the 19 tools against its schema (success, conflict, failed verification, error), so a field added without being declared makes the tests fail.
+- `cat` always returns `{"text": …}`, even if the file read is itself JSON.
+
+In text mode, no schema is advertised, since there is no structured result.
+
+<Callout title="MCP or CLI?">
+  An agent with a shell can also use the CLI directly: the result is the same. The MCP server is for clients without a shell, or when you want typed tools and per-tool permissions.
+</Callout>

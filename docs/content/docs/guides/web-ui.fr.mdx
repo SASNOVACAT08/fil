@@ -1,0 +1,39 @@
+---
+title: Interface web
+description: fil serve, un GitHub local et en lecture seule, centré sur les agents.
+---
+
+```bash
+fil serve                         # http://127.0.0.1:7777
+fil serve --addr 127.0.0.1:8080
+```
+
+Lancez-le dans le dépôt ou dans n'importe lequel de ses workspaces. L'interface tient dans l'exécutable : rien à installer, aucune dépendance JavaScript.
+
+## Les onglets
+
+| Onglet | Contenu |
+| --- | --- |
+| **Code** | arborescence d'un trunk ou de n'importe quel changeset, fichiers avec numéros de ligne, README, sélecteur de trunk |
+| **Changesets** | historique groupé par jour, avec auteur, badges de provenance (agent, commit git, conflit résolu) et pagination |
+| *Changeset* | message, auteur, parents, provenance, fichiers modifiés avec leurs +/−, diffs colorés |
+| **Agents** | une carte par workspace : propre, en cours de modification ou en conflit ; fichiers modifiés, trunk, vue partielle, dernière action. Rafraîchi toutes les 3 s |
+| **Activity** | le journal des opérations sous forme de fil : intégrations, commits, conflits, undo, mouvements de trunk. Rafraîchi toutes les 3 s |
+| **Review** | [`fil review`](/fr/docs/guides/review) avec des filtres (24h / 7d / 30d / all) et une répartition par auteur |
+
+Le thème clair ou sombre suit celui du système.
+
+## Sécurité
+
+- **Lecture seule** : seul `GET` est accepté, et l'interface n'écrit jamais rien.
+- **Locale par défaut** : écoute sur `127.0.0.1`, et refuse les en-têtes `Host` inconnus, pour qu'une page web ne puisse pas lire le dépôt par DNS rebinding.
+- Les données sont insérées dans la page comme du texte, jamais comme du HTML, et la page est servie avec une politique CSP stricte.
+
+## Une démo en une commande
+
+```bash
+scripts/demo.sh /tmp/fil-demo ~/code/un-depot-git   # le dépôt git est optionnel
+cd /tmp/fil-demo && fil serve
+```
+
+Le script crée six agents : deux qui ont intégré leur travail, un en conflit, un en vue partielle encore en train de modifier, et un qui touche un chemin sensible.

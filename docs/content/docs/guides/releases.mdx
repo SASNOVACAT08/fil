@@ -1,0 +1,44 @@
+---
+title: Releases
+description: Name a version of the trunk that will never move, with notes made from the intents of everything landed since the previous one.
+---
+
+The trunk moves forward with every `land`, sometimes thousands of times a day when agents are working on it. A **release** pins a point on that trunk: it is what you deploy to production, what you compare against, what you go back to when something goes wrong.
+
+```bash
+fil release v1.2.0                 # the head of the trunk
+fil release v1.2.1 4ef84ffe3191    # or a specific changeset, already on the trunk
+fil releases                       # all of them, newest to oldest
+```
+
+```text
+$ fil release v1.1
+release	v1.1	c89a466d48d9	main
+since	v1.0	2 changeset(s)
+verified	by `cargo test`
+c89a466d48d9	alice	Rotate keys weekly
+	why: Limit exposure if a key leaks
+61195b4db46f	bob	Add the login page
+```
+
+## The rules
+
+- **A release never moves.** Neither `land`, `undo` nor `pull` can move or delete it, and a name is never reused: if you make a mistake, you publish the next version.
+- **Only landed work.** The changeset must be on the trunk: you cannot release a working copy or a commit that has not landed yet.
+- **The notes are the intents.** Every changeset landed since the previous release, with its author, its title and its `--intent`. That is the reason to give every commit an intent.
+- **`verified`** shows whether `land --verify` validated exactly this changeset, and with which command. For a verified release, land with `fil ship --verify "<tests>"` right before.
+- **A release is a revision**: `fil log v1.1`, `fil diff v1.0 v1.1`, `fil cat v1.1 <path>`, `fil workspace add hotfix --rev v1.1`.
+
+## Release or continuous deployment?
+
+Both, at two levels:
+
+| Level | When | To |
+| --- | --- | --- |
+| Continuous integration | every `land --verify` | the trunk, always green |
+| Continuous deployment | every `land` | a test environment |
+| Release | when you decide to ship | production |
+
+fil deploys nothing by itself: your CD tool deploys what `release.<name>` (or `main`) points to. Rolling back means redeploying the previous release.
+
+Releases are not exposed to the [MCP server](/docs/guides/mcp): publishing a version remains a human or CI decision. Agents can, however, read releases like any other revision.

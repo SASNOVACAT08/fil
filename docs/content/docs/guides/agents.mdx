@@ -1,0 +1,86 @@
+---
+title: Running agents
+description: The recommended loop, the instructions to give your agents, and a script to launch several of them.
+---
+
+## An agent's loop
+
+```bash
+fil workspace add "$AGENT" "work/$AGENT"     # once
+cd "work/$AGENT"
+fil claim src/module --intent "what I'm going to do"   # exit 4 if another agent is working there
+
+# … the agent edits files …
+fil status                                   # one line per file: M<tab>path, C<tab>path; ahead / behind
+fil diff                                     # what isn't committed yet
+fil ship -m "What I did" --intent "Why" --verify "cargo test"
+                                             # commit + land; 0: landed; 2: conflict; 3: tests broken
+```
+
+| Exit code | Meaning | What the agent should do |
+| --- | --- | --- |
+| `0` | success | continue |
+| `1` | error (message on stderr, prefixed with `error:`) | read the message; nothing was left half-modified |
+| `2` | conflict to resolve (`land`, or `commit`/`land` while one remains; also two paths that cannot coexist) | open the listed files (`fil status`: `C` lines), remove **all** markers, then `commit` and `land` |
+| `3` | verification failed (`land --verify`) | read the displayed output, fix, `commit`, `land` |
+| `4` | path claimed by another agent | work elsewhere, wait for expiry, or coordinate |
+| `5` | secrets detected (`commit`) | remove the secret (environment variable), or ignore the file |
+
+<Callout title="Text or JSON?">
+  For an LLM agent, **text output** is enough and costs 2 to 4 times fewer tokens: one line per item, tabs, a stable format. Keep `--json` for scripts and programs. See [Output](/docs/reference/json).
+</Callout>
+
+## Instructions for your agents
+
+Paste into your agents' `CLAUDE.md` or `AGENTS.md`:
+
+```markdown title="AGENTS.md"
+This repository uses fil, not git.
+- Your working directory is a fil workspace: never run `git`.
+- There is no `add`: fil captures your files on its own.
+- Before starting: `fil claim <directory> --intent "<what you're going to do>"`. Exit 4: someone
+  is already working there, pick something else.
+- After a coherent step: `fil ship -m "<what>" --intent "<why>" --verify "<tests>"`
+  (commit then land in one command; `fil commit` and `fil land` separately if you prefer).
+  Exit 3: the tests fail on the merged code; read the output and fix.
+- If `land` exits with code 2: open the files marked `C` in `fil status`. Between
+  <<<<<<< yours and ||||||| base, your version; between ||||||| base and =======, the common
+  ancestor; between ======= and >>>>>>> trunk, what was landed in the meantime. Keep the intent of
+  both sides, remove all markers (otherwise the conflict stays open), then commit and land.
+- `fil status` ends with `behind N` when the trunk has moved, `ahead N` when you have commits
+  not yet landed: `fil land` in both cases.
+- To get other agents' work: `fil land` (even without a commit).
+- Before modifying existing code: `fil why <file> <line>` tells who wrote it and why.
+  Always give your commits an intent (`--intent`).
+- Made a mistake: `fil undo` (once more to redo).
+- IDs are 12 characters; a line starting with `…` signals truncated output
+  (`-n` or `--full` for the rest).
+- To read a file outside your sparse view: `fil cat @ <path>`.
+- Never write a secret into a file: a file marked `X` in `fil status` is not
+  recorded, and `commit` exits with code 5. Read secrets from the environment.
+```
+
+## Launching several agents
+
+```bash title="run-agents.sh"
+#!/bin/sh
+set -eu
+for a in alice bob carol; do
+  fil workspace add "$a" "work/$a"
+done
+for a in alice bob carol; do
+  ( cd "work/$a" && your-agent --task "tasks/$a.md" ) &
+done
+wait
+fil review --since 1h
+```
+
+Each agent has its own directory, and none can block the others: commits take no lock, and `land` retries on its own when another agent got there first.
+
+## Best practices
+
+- **Land often.** Small changes merge better than big ones.
+- **Sparse workspaces** on a large repository: `--sparse src/module`. The agent reads the rest with `fil cat @`.
+- **One trunk per repository**, and `land --with` for a change that touches several.
+- **A `.filignore`** with `target`, `node_modules`, `.env`…: every command rereads the whole workspace.
+- **Follow along live** with `fil serve` (Agents and Activity tabs), and review with `fil review`.

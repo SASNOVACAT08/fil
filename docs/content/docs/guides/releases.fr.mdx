@@ -1,0 +1,44 @@
+---
+title: Releases
+description: Nommer une version du trunk qui ne bougera plus, avec des notes faites des intentions de tout ce qui a été intégré depuis la précédente.
+---
+
+Le trunk avance à chaque `land`, parfois des milliers de fois par jour quand des agents y travaillent. Une **release** fige un point de ce trunk : c'est ce qu'on déploie en production, ce qu'on compare, ce sur quoi on revient en cas de problème.
+
+```bash
+fil release v1.2.0                 # la tête du trunk
+fil release v1.2.1 4ef84ffe3191    # ou un changeset précis, déjà sur le trunk
+fil releases                       # toutes, de la plus récente à la plus ancienne
+```
+
+```text
+$ fil release v1.1
+release	v1.1	c89a466d48d9	main
+since	v1.0	2 changeset(s)
+verified	by `cargo test`
+c89a466d48d9	alice	Rotate keys weekly
+	why: Limit exposure if a key leaks
+61195b4db46f	bob	Add the login page
+```
+
+## Les règles
+
+- **Une release ne bouge jamais.** Ni `land`, ni `undo`, ni `pull` ne peuvent la déplacer ou la supprimer, et un nom n'est jamais réutilisé : en cas d'erreur, on publie la version suivante.
+- **Seulement du travail intégré.** Le changeset doit être sur le trunk : on ne publie pas une copie de travail ni un commit pas encore landé.
+- **Les notes sont les intentions.** Chaque changeset intégré depuis la release précédente, avec son auteur, son titre et son `--intent`. C'est la raison de donner une intention à chaque commit.
+- **`verified`** indique si `land --verify` a validé exactement ce changeset, et avec quelle commande. Pour une release vérifiée, intégrez avec `fil ship --verify "<tests>"` juste avant.
+- **Une release est une révision** : `fil log v1.1`, `fil diff v1.0 v1.1`, `fil cat v1.1 <chemin>`, `fil workspace add hotfix --rev v1.1`.
+
+## Release ou déploiement continu ?
+
+Les deux, à deux niveaux :
+
+| Niveau | Quand | Vers |
+| --- | --- | --- |
+| Intégration continue | chaque `land --verify` | le trunk, toujours vert |
+| Déploiement continu | chaque `land` | un environnement de test |
+| Release | quand on décide de livrer | la production |
+
+fil ne déploie rien lui-même : votre outil de CD déploie ce que pointe `release.<nom>` (ou `main`). Revenir en arrière, c'est redéployer la release précédente.
+
+Les releases ne sont pas exposées au [serveur MCP](/fr/docs/guides/mcp) : publier une version reste une décision humaine ou de la CI. Les agents peuvent en revanche lire les releases comme n'importe quelle révision.

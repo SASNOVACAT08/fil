@@ -1,0 +1,220 @@
+---
+title: Tests et scénarios
+description: Lancer les tests de fil, ce qu'ils garantissent, et des scénarios à rejouer à la main.
+---
+
+## Lancer les tests
+
+```bash
+cargo test                                 # tout
+cargo test --test scenarios                # les scénarios de bout en bout
+cargo test --test scenarios claim          # ceux dont le nom contient « claim »
+```
+
+| Fichier | Ce qu'il couvre |
+| --- | --- |
+| `src/*.rs` | tests unitaires : fusion, stockage, packs, compare-and-swap, secrets, attribution de lignes |
+| `tests/scenarios.rs` | scénarios courts à travers la commande `fil`, listés ci-dessous |
+| `tests/workspace.rs` | conflits, undo, 50 agents en parallèle, multi-trunks, vérification, claims, secrets, `why` |
+| `tests/import.rs` | import git comparé à git, commit par commit |
+| `tests/mcp.rs` | le serveur MCP, en texte et en mode structuré |
+
+`push`, `pull` et `clone` sont testés avec le hub, qui n'est pas encore publié.
+
+Chaque test travaille dans un dossier temporaire. Dans `tests/scenarios.rs`, ce dossier (`fil-sc-<nom>-<pid>`) est supprimé quand le test réussit et gardé quand il échoue, pour l'examiner.
+
+## Scénarios automatisés
+
+Tous sont dans `tests/scenarios.rs`.
+
+### Démarrer
+
+| Test | Garantie |
+| --- | --- |
+| `first_commit_on_an_empty_repository_creates_main` | le premier `land` d'un dépôt vide crée `main` |
+| `commands_outside_a_repository_or_workspace_say_why` | hors d'un workspace, l'erreur dit pourquoi |
+| `a_workspace_needs_a_new_name_and_an_empty_directory` | nom déjà pris ou dossier non vide : refus, rien n'est écrasé |
+| `a_workspace_can_start_from_an_older_revision` | `--rev` part du passé, `land` rebase sur le trunk actuel |
+
+### Statut et historique
+
+| Test | Garantie |
+| --- | --- |
+| `status_tells_added_modified_and_deleted_apart` | lettres `A`, `M`, `D` |
+| `an_edit_put_back_is_not_a_change` | annuler sa modification à la main ne laisse rien à committer |
+| `diff_log_show_and_cat_read_any_revision` | `log` donne le titre, `show` le message entier |
+| `log_says_when_there_is_more` | `-n` coupe et le signale ; `-n 0` donne tout |
+| `long_diffs_are_cut_unless_asked_in_full` | diff coupé au-delà de 1 000 lignes, sauf `--full` |
+| `ids_are_short_by_default_and_any_unique_prefix_works` | préfixes, `--full-ids`, révisions inconnues |
+| `a_closed_pipe_is_not_an_error` | `fil cat … \| head` réussit |
+
+### Ce qui est enregistré
+
+| Test | Garantie |
+| --- | --- |
+| `filignore_names_are_ignored_at_any_depth` | noms exacts, à toute profondeur |
+| `awkward_names_and_contents_survive_the_round_trip` | espaces, accents, fichier vide, CRLF, binaire découpé en blocs |
+| `executable_bits_and_symlinks_are_kept` | bit exécutable et liens symboliques |
+| `a_file_can_become_a_directory_and_back` | les autres workspaces suivent |
+| `deleting_the_last_file_of_a_directory_removes_it_everywhere` | pas de dossier vide oublié |
+
+### Plusieurs agents
+
+| Test | Garantie |
+| --- | --- |
+| `agents_on_different_files_never_conflict` | intégration sans conflit |
+| `separate_lines_of_one_file_merge_but_adjacent_ones_conflict` | lignes éloignées fusionnées, lignes voisines en conflit |
+| `two_agents_making_the_same_change_is_not_a_conflict` | changement identique : propre |
+| `delete_against_modify_conflicts_and_keeps_the_surviving_file` | dans les deux sens, la version modifiée reste sur le disque |
+| `binary_and_add_add_conflicts_never_get_silently_merged` | conflit, `main` intact |
+| `resolve_keeps_the_current_content_and_review_flags_the_resolution` | `commit` refusé avant résolution (code 2) ; `review` signale la résolution |
+| `a_conflict_stays_open_while_markers_remain` | marqueurs diff3 ; un fichier à moitié résolu reste en conflit |
+| `paths_that_cannot_coexist_on_disk_never_reach_the_trunk` | `dir` contre `dir/f`, `README` contre `readme` : code 2, `main` intact, le dépôt reste utilisable |
+| `status_says_how_far_the_workspace_is_from_its_trunk` | `ahead` et `behind`, puis rien après `land` |
+| `accents_written_composed_or_decomposed_are_one_file_on_macos` | macOS : `é` composé ou décomposé, un seul fichier ; recréé décomposé, c'est une modification |
+| `ship_commits_and_lands_in_one_step` | commit + land ; commits déjà faits ; à jour ; codes 2 et 3 comme `land` |
+| `git_habits_and_typos_are_plain_errors_with_a_way_forward` | `add`, `checkout` : l'équivalent fil ; faute de frappe : code 1, pas 2 ; `diff` et `show` sans argument |
+| `landing_with_nothing_to_land_updates_the_workspace` | mise à jour sans perdre le travail en cours |
+| `uncommitted_edits_on_top_of_a_commit_stay_local_when_landing` | seul le committé est intégré |
+| `several_commits_land_in_order_on_a_moved_trunk` | l'ordre et le découpage sont gardés |
+| `landing_two_workspaces_of_the_same_trunk_together_is_refused` | `--with` demande des trunks différents |
+
+### Undo et oplog
+
+| Test | Garantie |
+| --- | --- |
+| `undoing_a_land_never_erases_another_agents_work` | le trunk qui a rebougé est gardé, et `undo` dit qu'il n'a rien pu annuler |
+| `undo_only_touches_its_own_workspace` | impossible d'annuler l'opération d'un autre |
+| `the_oplog_of_a_workspace_lists_its_operations_only` | filtré dans un workspace, complet en dehors |
+
+### Claims
+
+| Test | Garantie |
+| --- | --- |
+| `claim_paths_cover_subtrees_not_look_alikes` | `src/auth` ne couvre pas `src/authz` ; tout ou rien |
+| `renewing_and_releasing_claims` | renouveler sans doublon ; on ne libère que les siens |
+| `bad_durations_and_paths_are_refused` | durées et chemins invalides |
+| `force_claims_lands_anyway` | code 4, puis `--force-claims` |
+
+### Land vérifié
+
+| Test | Garantie |
+| --- | --- |
+| `a_failing_check_moves_nothing_and_shows_its_output` | code 3, sortie rendue, `FIL_VERIFY=1`, travail gardé |
+| `the_check_sees_the_committed_tree_not_the_working_copy` | le non committé n'est pas vérifié |
+
+### Secrets
+
+| Test | Garantie |
+| --- | --- |
+| `each_known_token_format_is_quarantined` | jetons connus, clé privée, `.env.local`, `id_ed25519`, `.p12` |
+| `placeholders_and_templates_are_not_blocked` | valeurs factices, `.env.example`, certificats |
+| `a_secret_added_to_a_tracked_file_keeps_the_old_version` | `@` garde l'ancienne version, le disque est intact |
+| `a_secret_in_the_intent_refuses_the_commit` | code 5 |
+
+### Releases
+
+| Test | Garantie |
+| --- | --- |
+| `releases_name_landed_work_and_never_move` | notes depuis la release précédente, avec intentions et vérification ; nom jamais réutilisé ; seulement du travail landé ; utilisable comme révision |
+
+### Provenance, revue, vues partielles, stockage
+
+| Test | Garantie |
+| --- | --- |
+| `meta_must_be_key_value_and_cannot_fake_fil_keys` | les clés de fil sont réservées |
+| `review_scores_size_and_executables` | points, niveaux et tri par risque |
+| `a_sparse_workspace_merges_files_it_does_not_hold` | les fichiers hors vue suivent le trunk |
+| `expand_only_makes_sense_on_a_sparse_workspace` | refus clairs |
+| `history_reads_the_same_after_a_repack` | même historique avant et après |
+| `caches_can_be_deleted_at_any_time` | sans `.fil/cache`, même résultat |
+
+## Chaos et monkey testing
+
+Deux scripts cherchent ce que les scénarios écrits à la main n'imaginent pas.
+
+```bash
+cargo build --release
+python3 scripts/monkey.py target/release/fil 1 300 /tmp/fil-monkey-1    # graine 1, 300 étapes
+scripts/chaos.sh target/release/fil /tmp/fil-chaos
+```
+
+- **`scripts/monkey.py`** : trois agents modifient des fichiers au hasard (binaires, liens symboliques, accents, secrets, marqueurs de conflit, dossiers qui deviennent des fichiers…) et lancent des commandes au hasard, y compris avec des arguments absurdes. Après chaque étape, il vérifie : pas de panique, un code de sortie documenté, des erreurs préfixées par `error:`, du JSON valide sur une ligne, des fichiers sur le disque identiques à ceux enregistrés, et un `undo` suivi d'un autre `undo` qui ne change rien. Chaque anomalie est une ligne JSON, et le script sort avec le code 1 s'il en trouve. Une graine donne toujours le même scénario.
+- **`scripts/chaos.sh`** : 12 agents qui landent en même temps, des `kill -9` pendant `land` et `commit`, un objet tronqué, une ref abîmée, un dossier de workspace supprimé ou copié, un dépôt en lecture seule, un fichier de 200 Mo, une vérification qui dépasse son délai, un `repack` pendant des `land`.
+
+C'est ainsi qu'ont été trouvés les chemins qui ne peuvent pas coexister sur le disque (`dir` contre `dir/f`, `README` contre `readme`, accents composés ou non) et les fautes de frappe qui sortaient avec le code 2.
+
+## Scénarios à la main
+
+Chaque scénario part d'un dépôt neuf : lancez d'abord ce montage, puis le scénario, dans le même terminal. `alice` travaille dans `A`, `bob` dans `B`.
+
+```bash title="Montage"
+cd "$(mktemp -d)" && fil init && fil workspace add alice A
+printf 'a\nb\nc\n' > A/f.txt && echo 1 > A/x && echo 1 > A/y
+(cd A && fil commit -m base && fil land) && fil workspace add bob B
+```
+
+### Conflit puis résolution
+
+```bash
+printf 'a\nALICE\nc\n' > A/f.txt && (cd A && fil commit -m alice && fil land)
+printf 'a\nBOB\nc\n' > B/f.txt && (cd B && fil commit -m bob && fil land); echo "code $?"
+cat B/f.txt
+printf 'a\nALICE et BOB\nc\n' > B/f.txt && (cd B && fil commit -m fusion && fil land)
+fil cat main f.txt
+```
+
+Attendu : `code 2`, des marqueurs `<<<<<<< yours` et `||||||| base` dans `B/f.txt`, puis `main` contient `ALICE et BOB`.
+
+### Deux agents sur le même fichier
+
+```bash
+(cd A && fil claim f.txt --intent "Réécrire f")
+(cd B && fil claim f.txt); echo "code $?"
+(cd A && fil unclaim) && (cd B && fil claim f.txt)
+```
+
+Attendu : bob reçoit `code 4` avec le nom d'alice et son intention, puis obtient le claim.
+
+### Correct séparément, cassé ensemble
+
+La règle : `x` et `y` ne doivent pas valoir 2 tous les deux.
+
+```bash
+check='[ "$(cat x)$(cat y)" != 22 ]'
+echo 2 > A/x && (cd A && fil commit -m x && fil land --verify "$check")
+echo 2 > B/y && (cd B && fil commit -m y && fil land --verify "$check"); echo "code $?"
+fil cat main y
+```
+
+Attendu : alice passe, bob reçoit `code 3` et `main` garde `y = 1`.
+
+### Fuite d'un secret
+
+```bash
+printf 'key=%s%s\n' AKIA Z7Q3K9VX2MB4NR8T > A/config
+(cd A && fil status)
+(cd A && fil commit -m oops); echo "code $?"
+```
+
+Attendu : `X config secret: aws-access-key line 1`, puis `code 5`.
+
+### Revenir en arrière
+
+```bash
+rm A/f.txt && (cd A && fil undo) && cat A/f.txt
+(cd A && fil undo) && ls A
+```
+
+Attendu : le premier `undo` rend `f.txt`, le second refait la suppression.
+
+### Retrouver le pourquoi
+
+```bash
+printf 'a\nb\nc\nd\n' > A/f.txt
+(cd A && fil commit -m "Ajouter d" --intent "Compléter la liste" && fil land)
+fil why f.txt 4
+fil review --since all
+```
+
+Attendu : `why` montre le titre et l'intention ; `review` liste les deux changesets.

@@ -1,0 +1,53 @@
+---
+title: Roadmap
+description: What is done, what is coming, and the bolder ideas.
+---
+
+## Phases
+
+| Phase | Content | Status |
+| --- | --- | --- |
+| 0 | Storage (objects, write-ahead log, CAS refs), git import, reading history | ✅ |
+| 1 | Workspaces, automatic snapshot, concurrent `land`, conflicts recorded as data, oplog and `undo` | ✅ |
+| — | Chunking, sparse workspaces, atomic multi-trunk land, `fil review`, `fil serve` | ✅ |
+| — | Token-efficient output, verified land, claims, secrets firewall, the why | ✅ |
+| 2 | Agent interface: efficient output, MCP server, provenance (`--intent`, `--trace`, `--meta`) | ✅ |
+| 3 | Sharing: push / pull / clone ✅, hub with website (not published yet); coming: server-side merge and rebase, write-ahead log in S3, on-demand fetch | in progress |
+| 4 | Computed data: cached trees ✅, ancestor lookup ✅, file cache ✅; coming: blame and per-path history | in progress |
+| 5 | Bridge to git: export and push to GitHub | to do |
+
+## Ideas
+
+Roughly ordered by value-to-effort ratio.
+
+1. ✅ **Test-verified land**: `land --verify "cargo test"`, with an attestation in the provenance ([guide](/docs/guides/coordination)).
+2. ✅ **Claims with expiry**: `fil claim 'src/auth/**' --ttl 30m --intent "…"` ([guide](/docs/guides/coordination)).
+3. ✅ **Secrets firewall**: the snapshot refuses to store anything that looks like a secret ([guide](/docs/guides/secrets)).
+4. ✅ **The why attached to history**: `commit --intent --trace`, then `fil why file line` ([guide](/docs/guides/why)).
+5. **Token-bounded output**, paginated rather than compressed.
+6. **Semantic merge** on the syntax tree (tree-sitter, mergiraf).
+7. **`fil try N`**: N attempts in parallel, keep the one that passes the tests.
+8. **Subscriptions**: an agent is notified as soon as the trunk changes paths it touched.
+9. **Per-directory rules**: mandatory human review or verification on certain paths.
+10. **Agent quarantine**: revert everything an agent has done since a given point in time.
+11. **Blast-radius limit**: cap on files and lines per land, and on lands per hour.
+12. **Verification cache** keyed by tree hash.
+13. **Intent-based rebase**: on conflict, replay the intent rather than merging text.
+14. **Handoff package** for the next agent (`fil handoff`).
+15. **Friction map**: conflicts and failed attempts per file.
+16. **Dependencies between changesets**, for an exact revert of everything that depends on one.
+17. **Symbol-level blame** (per function).
+18. **Structured queries** over history.
+19. **Bisect without checkout**.
+20. ✅ Content-defined chunking.
+21. ✅ Sparse workspaces with on-demand materialization (a true virtual file system is still to do).
+22. ✅ Atomic changesets across several trunks.
+23. ✅ Human review focused on intent and risk.
+
+## Sources
+
+- Anthropic, [Redesigning source control](https://www.anthropic.com/research/redesigning-source-control): Scion, changesets, server that does the work, computed data.
+- Cursor, [Git at any scale](https://cursor.com/blog/git-at-any-scale): write-ahead log in S3, CAS, disks as a mere cache.
+- [Jujutsu](https://github.com/jj-vcs/jj): working copy as a commit, conflicts recorded as data, operation log.
+- [Mergiraf](https://mergiraf.org): semantic merge with tree-sitter.
+- GitGuardian, [State of Secrets Sprawl 2026](https://blog.gitguardian.com/the-state-of-secrets-sprawl-2026/).

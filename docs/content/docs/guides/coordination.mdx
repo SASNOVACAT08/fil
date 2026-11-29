@@ -1,0 +1,81 @@
+---
+title: Claims and verified land
+description: Keep two agents from doing the same work, and two correct changes from breaking once combined.
+---
+
+A merge without conflicts doesn't guarantee a correct result, and a conflict discovered at integration time comes too late: both agents have already done the work. fil offers two complementary safeguards.
+
+| Problem | Tool | When |
+| --- | --- | --- |
+| Two agents do the same work, or changes that will overwrite each other | **claims** | **before** starting |
+| Two changes pass their tests separately but break once combined | **verified land** | **at the moment** of landing |
+
+## Claims
+
+A claim says: "I'm working on this path, for this long, to do this."
+
+```bash
+fil claim 'src/auth/**' --ttl 30m --intent "Rewrite the login flow"
+fil claims                         # active claims of all agents
+fil unclaim src/auth               # releases a claim (all of them, with no argument)
+```
+
+- **A successful land releases all of the workspace's claims**: the claimed work has reached the trunk.
+- **A path covers everything it contains**: `src/auth`, `src/auth/` and `src/auth/**` are equivalent.
+- **Claiming a path already taken** by another agent fails with **exit code 4** and says who holds it, for how much longer, and why:
+  ```text
+  error: src/auth/login.rs is claimed by alice for 29m more: Rewrite the login flow (pick other work, wait, or coordinate with them)
+  ```
+- **Landing on a path claimed by someone else** is refused the same way (code 4). `fil land --force-claims` overrides it, knowingly.
+- **Claims expire** (`--ttl`, 30 minutes by default): a crashed agent doesn't block anyone for long. Running `fil claim` again on the same path extends the claim.
+- Two agents claiming the same path at the same moment: a global lock guarantees only one gets it.
+- Claims are only for **coordinating agents**: they don't stop anyone from modifying their own files.
+
+Active claims appear on the cards in the *Agents* tab of the [web UI](/docs/guides/web-ui).
+
+## Verified land
+
+```bash
+fil land --verify "cargo test" [--verify-timeout 10m]
+```
+
+Before moving the trunk, fil builds **the tree that would actually be landed** (the agent's work, merged with everything others have landed in the meantime), and runs the command in it.
+
+- The command **succeeds**: the trunk moves forward. The head changeset carries an **attestation** in its provenance: `verify.cmd` (the command), `verify.tree` (hash of the verified tree) and `verify.ms` (the duration). The web UI shows it with a "✓ verified" badge.
+- The command **fails or times out**: **nothing moves**, `land` exits with **code 3**, and the end of the output (40 lines) is returned to the agent so it can fix things.
+- **Another agent lands during verification**: the rebase is redone and verification rerun on the new tree. What is verified is always exactly what is landed.
+
+### The case a text merge can't see
+
+```text
+main : x = 1, y = 1        test rule: x and y must not both be 2
+alice : x = 2   → tests OK → landed
+bob   : y = 2   → tests OK on his tree (x = 1, y = 2)
+                → clean merge (different files)
+                → but the merged tree (x = 2, y = 2) fails: land --verify refuses, code 3
+```
+
+This is exactly what merge queues call a *semantic conflict*, except that here each agent verifies for itself, with no central queue.
+
+### Fast thanks to a directory kept between runs
+
+Verification runs in `.fil/verify/<workspace>/`, **kept between runs**:
+
+- files listed in `.filignore` (`target/`, `node_modules/`…) are preserved, so **builds stay incremental**;
+- all other files are reset to exactly the state of the tree being verified, whatever the previous run left behind.
+
+The environment variable `FIL_VERIFY=1` is set during the command.
+
+<Callout type="warn">
+  On timeout, fil kills the shell (`sh -c`), but not necessarily the processes it started.
+</Callout>
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | success |
+| `1` | error |
+| `2` | merge conflict (`land`) |
+| `3` | verification failed or timed out (`land --verify`) |
+| `4` | path claimed by another agent (`claim`, `land`) |

@@ -1,0 +1,96 @@
+---
+title: Land and conflicts
+description: How dozens of agents integrate their work into a trunk with no global lock and no queue.
+---
+
+## What `fil land` does
+
+1. **Snapshot** the workspace.
+2. Find the agent's changesets that are not yet in the trunk: the chain that starts at `@` and goes down to the common starting point, called the *base*.
+3. If the trunk has not moved since the base, it's a fast-forward.
+4. Otherwise, **rebase** each changeset onto the trunk head, with a 3-way merge for each touched file. This is nearly free, since a changeset only contains differences.
+5. Move the trunk with **compare-and-swap**. If another agent got in first, start over at step 2. Retries are automatic and counted in `retries`.
+6. Update the working copy and the files on disk.
+
+With nothing to integrate, `land` is how you **catch up**: the agent picks up everyone else's work.
+
+<Callout title="Measured">
+  In the load test, 50 agents each make 4 commits and land them on `main` in parallel: 200 lands, about 2,000 retries absorbed automatically, and no errors, no conflicts, no loss, in 6 seconds.
+</Callout>
+
+<Callout title="Safer">
+  `fil land --verify "<tests>"` runs the tests on the merged tree before moving the trunk, and claims prevent collisions up front. See [Claims and verified land](/docs/guides/coordination).
+</Callout>
+
+## The 3-way merge
+
+For each file changed on both sides:
+
+| Situation | Result |
+| --- | --- |
+| Only one side changed, or both made the same change | clean |
+| Both sides changed **different, non-adjacent** lines of a text file | clean (diff3) |
+| Identical or **adjacent** lines changed on both sides | conflict, as in git |
+| Deleted on one side, modified on the other | conflict; the remaining version is kept on disk |
+| Binary, symlink, or submodule changed on both sides | conflict |
+| `file` turned into `exec` on one side, content changed on the other | clean: both changes are kept |
+
+## A conflict is data, not a stuck state
+
+If a file does not merge:
+
+- **the trunk does not move**;
+- the agent's changesets are squashed into a single working copy placed on the trunk head, with the conflicts recorded in the `conflicts` field;
+- the conflicted files contain diff3-style markers, with the version from before both changes in the middle:
+
+```text
+<<<<<<< yours
+BOB
+||||||| base (before both changes)
+b
+=======
+ALICE
+>>>>>>> trunk
+```
+
+  `yours` is your workspace; `trunk` is what was landed in the meantime; `base` is the common ancestor. Seeing what each side changed makes merging much safer than with just two versions.
+
+- `fil land` exits with **code 2**, and the operation is over: there is no "rebase in progress".
+
+To resolve, **edit the file and remove all the markers**: the conflict stays open as long as a line starts with `<<<<<<< `, `||||||| ` or `>>>>>>> `. To keep the content as is (a file that really contains these lines), use `fil resolve <path>`. Then `fil commit` and `fil land`. While a conflict is open, `commit` and `land` exit with **code 2**.
+
+## Paths that cannot coexist
+
+Two agents can create paths that are incompatible on disk: a file `dir` on one side and a file `dir/f` on the other; or `README` and `readme`, or `é` written composed and decomposed, which are **a single file** on macOS and Windows. `land` checks the merged tree: if such a pair shows up, **the trunk does not move**, the command exits with **code 2** and names each pair. Rename or delete one of the two, then `commit` and `land`. Pairs already present on the trunk (history imported from git, for example) do not block.
+
+On macOS, tools write accents sometimes composed (`é`), sometimes decomposed (`e` + accent). fil records an already-known file under the spelling from history, and a new name in its composed form (NFC), like git with `core.precomposeunicode`. Two agents that create `résumé.md` in two forms therefore get an ordinary conflict on a single file. Case, however, is not changed: renaming `readme` to `README` is a real change.
+
+<Callout type="warn">
+  On conflict, the agent's commits are squashed into one: their split is lost in this case, and only in this case. The resolving changeset carries `provenance.conflicts`, which [`fil review`](/docs/guides/review) flags.
+</Callout>
+
+## Several trunks at once
+
+A single fil repository can hold several trunks: `api`, `web`, `infra`… For example, one `fil import` per git repository, each with its own `--ref`. An agent that changes the API **and** the frontend at the same time:
+
+```bash
+fil workspace add a-api A --trunk api
+fil workspace add a-web W --trunk web
+# … changes in A and in W, then a commit in each …
+cd A && fil land --with a-web
+```
+
+Both trunks move **together, or neither moves**. If either workspace is in conflict, no trunk advances.
+
+### Why it's truly atomic
+
+1. The locks for the refs involved are taken in a global order, which rules out deadlocks.
+2. fil checks that each ref still has the expected value.
+3. It writes a transaction file (`.fil/txn/…`): this is the **commit point**.
+4. It writes the refs, then deletes the transaction file.
+
+If the process dies between 3 and 4, the next ref reader finds the transaction and completes it. A reader that runs into a transaction still in progress waits for the lock.
+
+<Callout type="info">
+  Atomic within a single fil store. A transaction across several remote stores would require a server, planned for phase 3.
+</Callout>

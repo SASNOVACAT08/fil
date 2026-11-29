@@ -1,0 +1,4 @@
+/target
+# A fil workspace pointer: it holds an absolute path on this machine.
+/.fil
+.DS_Store

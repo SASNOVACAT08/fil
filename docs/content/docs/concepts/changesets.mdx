@@ -1,0 +1,63 @@
+---
+title: Changesets and refs
+description: The unit of history, how to name it, and how refs move forward.
+---
+
+## A changeset is a list of changed files
+
+A git commit points to a full tree. A fil **changeset** only contains the files that changed relative to its **first parent**, following Scion's model:
+
+```json
+{
+  "parents": ["4479c78d…"],
+  "changes": {
+    "src/auth.rs": { "blob": "9f2c…", "kind": "file" },
+    "old.txt": null
+  },
+  "author": "alice",
+  "time": 1795828000,
+  "message": "Rotate keys weekly",
+  "provenance": { "workspace": "alice" }
+}
+```
+
+- `null` means the file is deleted.
+- `kind` is `file`, `exec`, `symlink` or `gitlink` (a git submodule; the blob then contains the ID of the target commit).
+- A changeset's ID is the **BLAKE3 hash** of its serialized content. Two identical changesets have the same ID, which makes import idempotent.
+- A changeset's full tree is computed by replaying the changes along the first parents.
+
+## Provenance
+
+`provenance` is a free-form dictionary that says who or what produced the change:
+
+| Key | Set by | Meaning |
+| --- | --- | --- |
+| `workspace` | `fil commit` | the workspace (the agent) that wrote the change |
+| `git.commit` | `fil import` | the original git commit |
+| `conflicts` | `fil land` | the conflicted paths this changeset resolved; `fil review` flags it |
+| `intent` | `fil commit --intent`, or claims | why this change ([the why](/docs/guides/why)) |
+| `trace` | `fil commit --trace` | the fingerprint of the agent's transcript, stored with the changeset |
+| `verify.cmd`, `verify.tree`, `verify.ms` | `fil land --verify` | the verification attestation |
+| other keys | `fil commit --meta key=value` | free-form: model, session, ticket… |
+
+## Conflicts
+
+A changeset can carry a `conflicts` field: for each path, the three versions `base`, `ours` and `theirs`. Only **working copies** have them: `commit` and `land` refuse while any remain. See [Land and conflicts](/docs/concepts/land).
+
+## Naming a revision
+
+Wherever a command expects a revision:
+
+| Form | Example | Meaning |
+| --- | --- | --- |
+| ref name | `main`, `api` | the head of that trunk |
+| release | `v1.2`, `release.v1.2` | the changeset of that [release](/docs/guides/releases) |
+| `@` | `@` | the working copy of the current workspace |
+| hash or prefix | `4479c78d` | at least 4 hex characters, unambiguous |
+| `~N` | `main~3`, `@~1` | the Nth first parent |
+
+## Refs
+
+A ref is a name that points to a changeset: a trunk (`main`, `api`…), a workspace's working copy (`ws.alice`) or a [release](/docs/guides/releases) (`release.v1.2`), the only ref that never moves. A ref only moves by **compare-and-swap**: "go from X to Y, only if you are still X". It never points to a missing changeset. Several refs can move together, atomically (see [multi-trunk land](/docs/concepts/land#several-trunks-at-once)).
+
+As in Scion, branches are avoided: you work in workspaces, and there are only a few trunks.

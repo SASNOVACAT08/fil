@@ -1,0 +1,53 @@
+---
+title: Feuille de route
+description: Ce qui est fait, ce qui vient, et les idées plus audacieuses.
+---
+
+## Phases
+
+| Phase | Contenu | État |
+| --- | --- | --- |
+| 0 | Stockage (objets, journal d'écriture, refs par CAS), import git, lecture de l'historique | ✅ |
+| 1 | Workspaces, snapshot automatique, `land` concurrent, conflits enregistrés comme des données, oplog et `undo` | ✅ |
+| — | Découpage en blocs, workspaces partiels, land multi-trunks atomique, `fil review`, `fil serve` | ✅ |
+| — | Sortie économe en tokens, land vérifié, claims, pare-feu à secrets, le pourquoi | ✅ |
+| 2 | Interface pour agents : sortie économe, serveur MCP, provenance (`--intent`, `--trace`, `--meta`) | ✅ |
+| 3 | Partage : push / pull / clone ✅, hub avec site web (pas encore publié) ; à venir : merge et rebase côté serveur, journal d'écriture dans S3, fetch à la demande | en cours |
+| 4 | Données calculées : arbres en cache ✅, recherche d'ancêtres ✅, cache des fichiers ✅ ; à venir : blame et historique par chemin | en cours |
+| 5 | Pont avec git : export et push vers GitHub | à faire |
+
+## Idées
+
+Classées à peu près par rapport entre valeur et effort.
+
+1. ✅ **Land vérifié par les tests** : `land --verify "cargo test"`, avec une attestation dans la provenance ([guide](/fr/docs/guides/coordination)).
+2. ✅ **Claims avec expiration** : `fil claim 'src/auth/**' --ttl 30m --intent "…"` ([guide](/fr/docs/guides/coordination)).
+3. ✅ **Pare-feu à secrets** : le snapshot refuse de stocker ce qui ressemble à un secret ([guide](/fr/docs/guides/secrets)).
+4. ✅ **Le pourquoi attaché à l'historique** : `commit --intent --trace`, puis `fil why fichier ligne` ([guide](/fr/docs/guides/why)).
+5. **Sortie limitée en tokens**, paginée plutôt que compressée.
+6. **Fusion sémantique** sur l'arbre syntaxique (tree-sitter, mergiraf).
+7. **`fil try N`** : N tentatives en parallèle, on garde celle qui passe les tests.
+8. **Abonnements** : un agent est prévenu dès que le trunk modifie les chemins qu'il a touchés.
+9. **Règles par dossier** : relecture humaine ou vérification obligatoire sur certains chemins.
+10. **Quarantaine d'un agent** : revenir sur tout ce qu'un agent a fait depuis un moment donné.
+11. **Limite de rayon d'action** : plafond de fichiers et de lignes par land, et de lands par heure.
+12. **Cache de vérification** par empreinte d'arbre.
+13. **Rebase par intention** : en cas de conflit, rejouer l'intention plutôt que fusionner du texte.
+14. **Paquet de passation** pour l'agent suivant (`fil handoff`).
+15. **Carte des zones de friction** : conflits et tentatives ratées par fichier.
+16. **Dépendances entre changesets**, pour un revert exact de tout ce qui en dépend.
+17. **Blame au niveau des symboles** (par fonction).
+18. **Requêtes structurées** sur l'historique.
+19. **Bisect sans checkout**.
+20. ✅ Découpage en blocs selon le contenu.
+21. ✅ Workspaces partiels avec matérialisation à la demande (le vrai système de fichiers virtuel reste à faire).
+22. ✅ Changesets atomiques sur plusieurs trunks.
+23. ✅ Revue humaine centrée sur l'intention et le risque.
+
+## Sources
+
+- Anthropic, [Redesigning source control](https://www.anthropic.com/research/redesigning-source-control) : Scion, changesets, serveur qui fait le travail, données calculées.
+- Cursor, [Git at any scale](https://cursor.com/blog/git-at-any-scale) : journal d'écriture dans S3, CAS, disques comme simple cache.
+- [Jujutsu](https://github.com/jj-vcs/jj) : copie de travail sous forme de commit, conflits enregistrés comme des données, journal des opérations.
+- [Mergiraf](https://mergiraf.org) : fusion sémantique avec tree-sitter.
+- GitGuardian, [State of Secrets Sprawl 2026](https://blog.gitguardian.com/the-state-of-secrets-sprawl-2026/).

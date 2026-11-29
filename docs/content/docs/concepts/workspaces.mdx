@@ -1,0 +1,74 @@
+---
+title: Workspaces
+description: One directory per agent, a working copy that is itself a changeset, and sparse views.
+---
+
+## The working copy is a changeset
+
+Each workspace has a `ws.<name>` ref that points to its **working copy**, written `@`. `@` is an ordinary changeset whose parent is the last changeset the agent builds on.
+
+**Every command run in a workspace starts with a snapshot**: fil reads the directory, and if something changed, it rewrites `@` and records it in the [operation log](/docs/concepts/oplog). Consequences:
+
+- no `git add`, no staging area, no `index.lock`;
+- nothing is ever lost: every captured state stays in storage and in the oplog;
+- two commands run at the same time in the **same** workspace corrupt nothing: the second one fails cleanly, because the ref has moved.
+
+`fil commit -m "…"` freezes `@` into a finished changeset and opens a new empty working copy on top of it.
+
+## Creating a workspace
+
+```bash
+fil workspace add <name> <dir> [--rev R] [--trunk main] [--sparse path]...
+```
+
+- `--trunk`: the ref this workspace lands its work on (default `main`).
+- `--rev`: the starting point (default: the trunk head).
+- The directory must be empty or not exist. fil writes the files into it, plus a `.fil` pointer file (repository path, name, trunk, sparse view).
+
+## Removing a workspace
+
+```bash
+fil workspace remove <name> [--force]
+```
+
+The workspace is unregistered, its claims are released, and its directory is deleted.
+
+- **Refused** if there are uncommitted changes, conflicts, files held back by the secrets firewall, or changesets not yet landed on the trunk. `--force` discards them; the last `@`, printed by the command, stays readable with `fil show` (except secret files, which are never stored).
+- **Always refused**, even with `--force`: the main workspace (the first one created in the repository), the one the command is run from, and a directory that contains another one.
+- If the directory is gone or no longer belongs to the workspace, its work cannot be checked: `--force` unregisters it without deleting anything on disk.
+
+<Callout type="warn">Files ignored by `.filignore` (`.env`, `node_modules`…) are not captured: they disappear with the directory.</Callout>
+
+## Ignoring files
+
+A `.filignore` file at the root of the workspace lists file or directory **names** to ignore, one per line, at any depth:
+
+```text title=".filignore"
+target
+node_modules
+.env
+```
+
+<Callout type="warn">These are exact names only, not patterns as in `.gitignore`.</Callout>
+
+## Sparse workspaces
+
+On a large repository, an agent often only needs one directory:
+
+```bash
+fil workspace add dave dave --sparse docs --sparse crates/core
+```
+
+- Only paths under `docs/` and `crates/core/` are written to disk.
+- The rest stays readable **without being written to disk**: `fil ls @`, `fil cat @ path/to/file`.
+- A file that is missing because it is outside the view is **not** considered deleted.
+- `fil expand <path>...` adds paths to the view and writes them to disk.
+- A file the agent creates outside the view automatically joins the view.
+
+<Callout title="What about a real virtual file system?">
+  A FUSE or NFS mount where files arrive as soon as they are read (like Scion's virtualized checkouts) is not there yet. Sparse workspaces plus `expand` cover the main need without a kernel extension. See the [roadmap](/docs/roadmap).
+</Callout>
+
+## Write safety
+
+History can come from anywhere, for example from an imported git repository. fil refuses to write an absolute path, a path containing `..`, `.` or `.fil`, and any path that would go through a symbolic link.

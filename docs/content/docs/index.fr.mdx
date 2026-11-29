@@ -1,0 +1,43 @@
+---
+title: Introduction
+description: fil est un gestionnaire de versions écrit en Rust, conçu pour des dizaines d'agents LLM qui travaillent en même temps sur le même code.
+---
+
+## Pourquoi un nouveau gestionnaire de versions ?
+
+Git a été pensé pour des humains qui travaillent hors ligne, chacun sur sa copie complète. Les agents LLM changent la donne : ils sont nombreux, toujours connectés, rapides, et ils lisent tout ce que l'outil affiche. Plusieurs équipes en ont tiré la même conclusion. Anthropic a remplacé git par **Scion** pour son monorepo ([Redesigning source control](https://www.anthropic.com/research/redesigning-source-control)). Cursor a reconstruit le stockage de git sur un journal d'écriture dans S3 ([Git at any scale](https://cursor.com/blog/git-at-any-scale)).
+
+| Ce qui gêne les agents avec git | Ce que fait fil |
+| --- | --- |
+| `index.lock` : des agents en parallèle se bloquent | Pas d'index ni de staging. Un workspace par agent ; les commits ne prennent aucun verrou |
+| Rebase ou merge bloqué à mi-chemin | Les conflits sont des **données** enregistrées dans la copie de travail. `land` réussit toujours (code de sortie 2) |
+| Peur de casser, pas d'annulation fiable | Journal des opérations : `undo` revient en arrière sur n'importe quelle opération, `undo` à nouveau la refait |
+| Sortie verbeuse, pager, prompts interactifs | Texte stable à tabulations, `--json` sans champs vides, identifiants de 12 caractères, limites par défaut, codes de sortie stables |
+| On ne sait pas quel agent a fait quoi | `provenance` dans chaque changeset : workspace, commit git d'origine, conflits résolus |
+| Gros dépôts, gros fichiers | Découpage en blocs selon le contenu, workspaces partiels, fichiers matérialisés à la demande |
+| Intégrer N agents sur `main` | `land` : rebase + fusion 3-way + compare-and-swap, avec reprise automatique. Atomique sur plusieurs trunks |
+
+## Ce qu'il y a dans la boîte
+
+- **Un stockage adressé par contenu** (BLAKE3 + zstd) : un journal d'écriture où l'on ne fait qu'ajouter, des refs mises à jour par compare-and-swap, et les gros fichiers découpés en blocs.
+- **Des workspaces** : un dossier par agent, une copie de travail capturée automatiquement à chaque commande, avec une vue partielle optionnelle.
+- **`land`** : intégration concurrente sans file d'attente centrale, conflits non bloquants, atomique sur plusieurs dépôts.
+- **Le pourquoi** : chaque ligne remonte à son changeset, à son intention et au transcript de l'agent (`fil why`).
+- **Un pare-feu à secrets** : un fichier qui contient une clé d'API ou une clé privée n'entre jamais dans le stockage.
+- **Claims et land vérifié** : on réclame un chemin avant d'y travailler, et les tests tournent sur l'arbre fusionné avant que le trunk bouge.
+- **`fil review`** : ce qui a été intégré récemment, classé par risque, avec les raisons.
+- **`fil ship` et `fil release`** : committer et intégrer en une commande ; nommer une version qui ne bougera plus, avec ses notes.
+- **`fil mcp`** : un serveur MCP pour Claude Code, Cursor et les autres clients.
+- **`fil serve`** : une interface web façon GitHub, avec code, changesets, diffs, agents en direct, activité et revue.
+- **Un import depuis git**, vérifié commit par commit contre git lui-même.
+
+<Callout type="warn" title="Prototype">
+  fil est un prototype. Le format de stockage peut encore changer, le serveur de partage n'est pas encore publié, et il n'y a pas encore de push vers GitHub. Voir [Limites connues](/fr/docs/reference/limits) et la [feuille de route](/fr/docs/roadmap).
+</Callout>
+
+<Cards>
+  <Card title="Démarrage rapide" href="/fr/docs/quickstart" description="Compiler, créer un dépôt, lancer deux agents." />
+  <Card title="Concepts" href="/fr/docs/concepts/changesets" description="Changesets, workspaces, land, oplog, stockage." />
+  <Card title="Faire travailler des agents" href="/fr/docs/guides/agents" description="La boucle recommandée et un script prêt à l'emploi." />
+  <Card title="Référence CLI" href="/fr/docs/reference/cli" description="Toutes les commandes, options et codes de sortie." />
+</Cards>

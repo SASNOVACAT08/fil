@@ -1,0 +1,96 @@
+---
+title: Quickstart
+description: From zero to two agents landing their work on main, in five minutes.
+---
+
+<Steps>
+<Step>
+
+### Build fil
+
+You need Rust 1.89 or newer. `git` is only needed to import an existing repository.
+
+```bash
+cargo install --path .     # installs fil into ~/.cargo/bin
+fil --help
+```
+
+</Step>
+<Step>
+
+### Create a repository
+
+A fil repository is a `.fil/` folder that holds the storage. There are no working files at the root: each agent works in its own workspace.
+
+```bash
+mkdir project && cd project
+fil init
+```
+
+To start from an existing git repository (only the history of `HEAD` is imported):
+
+```bash
+fil import ~/code/my-repo
+fil log -n 5
+```
+
+</Step>
+<Step>
+
+### Create one workspace per agent
+
+```bash
+fil workspace add alice      # in the alice/ folder
+fil workspace add bob
+```
+
+Each workspace is a regular folder. The `.fil` file inside it points to the repository.
+
+</Step>
+<Step>
+
+### Work, commit, land
+
+```bash
+cd alice
+echo "hello" > hello.txt
+fil status          # A  hello.txt
+fil ship -m "Add hello"   # commit + land: alice: landed 1 changeset(s) on main
+```
+
+There is no `add`: every command starts by capturing the files on disk. `fil ship` chains `fil commit` and `fil land`; you can also run them separately, for example to make several commits before landing.
+
+</Step>
+<Step>
+
+### See a conflict without getting stuck
+
+```bash
+cd ../bob
+echo "salut" > hello.txt
+fil commit -m "Add hello (fr)"
+fil land; echo "exit $?"     # conflicts in hello.txt ... exit 2
+fil status                   # C  hello.txt, and "behind 1": main has moved on
+cat hello.txt                # markers <<<<<<< yours / ||||||| base / ======= / >>>>>>> trunk
+echo "hello / salut" > hello.txt
+fil commit -m "Merge greetings"
+fil land                     # landed
+```
+
+`main` did not move during the conflict, and bob was never stuck "in the middle of a rebase".
+
+</Step>
+<Step>
+
+### Open the web UI
+
+```bash
+cd .. && fil serve      # http://127.0.0.1:7777
+```
+
+</Step>
+</Steps>
+
+<Callout title="For agents">
+  Text output is stable and token-efficient; `--json` gives a single line of JSON, with no empty fields. Errors go to standard error with code 1 (a mistyped command too), conflicts exit with code 2. A git habit (`fil add`, `fil checkout`, `fil reset`…) gives the fil equivalent. See [Running agents](/docs/guides/agents).
+</Callout>

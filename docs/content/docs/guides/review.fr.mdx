@@ -1,0 +1,47 @@
+---
+title: Revue humaine
+description: fil review classe ce qui a été intégré par risque, pour relire l'intention plutôt que chaque ligne.
+---
+
+Quand des agents intègrent des centaines de changements par jour, personne ne relit chaque ligne. `fil review` liste ce qui a été intégré sur un trunk pendant une période, **du plus risqué au moins risqué**, en donnant les raisons.
+
+```bash
+fil review                    # dernières 24 h sur main
+fil review --since 7d --trunk api
+fil --json review --since all
+```
+
+`--since` accepte `30m`, `24h`, `7d`, `all` ou un timestamp unix.
+
+```text
+3 changeset(s) on main
+[high  ] d78feb43c09f erin (+1 -22) Rotate keys weekly; drop old file
+           - touches sensitive path crates/core/
+           - deletes 1 file(s)
+[low   ] 898b28b0e338 alice (+3 -0) Document the agent workflow
+```
+
+## Chemins sensibles : `.filreview`
+
+Un fichier `.filreview` à la racine du dépôt (lu à la tête du trunk) liste des préfixes de chemins, un par ligne :
+
+```text title=".filreview"
+crates/core
+migrations
+.github
+```
+
+## Les signaux
+
+| Signal | Points |
+| --- | --- |
+| touche un chemin sensible (par préfixe) | +5 |
+| modifie `.filsecrets` (la liste des exceptions au [pare-feu à secrets](/fr/docs/guides/secrets)) | +5 |
+| résout des conflits de fusion (`provenance.conflicts`) | +3 |
+| plus de 500 lignes modifiées | +3 |
+| rend un fichier exécutable | +2 |
+| supprime des fichiers | +2 |
+| entre 150 et 500 lignes | +1 |
+| fichiers binaires modifiés | +1 |
+
+Risque **élevé** à partir de 5 points, **moyen** de 2 à 4, **faible** en dessous. On trouve la même vue dans l'onglet *Review* de [l'interface web](/fr/docs/guides/web-ui).

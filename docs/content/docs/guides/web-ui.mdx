@@ -1,0 +1,39 @@
+---
+title: Web UI
+description: fil serve, a local, read-only GitHub centered on agents.
+---
+
+```bash
+fil serve                         # http://127.0.0.1:7777
+fil serve --addr 127.0.0.1:8080
+```
+
+Run it in the repository or in any of its workspaces. The UI is built into the executable: nothing to install, no JavaScript dependencies.
+
+## The tabs
+
+| Tab | Content |
+| --- | --- |
+| **Code** | tree of a trunk or of any changeset, files with line numbers, README, trunk selector |
+| **Changesets** | history grouped by day, with author, provenance badges (agent, git commit, resolved conflict) and pagination |
+| *Changeset* | message, author, parents, provenance, changed files with their +/−, colored diffs |
+| **Agents** | one card per workspace: clean, being modified or in conflict; changed files, trunk, sparse view, last action. Refreshed every 3 s |
+| **Activity** | the operation log as a feed: landings, commits, conflicts, undo, trunk moves. Refreshed every 3 s |
+| **Review** | [`fil review`](/docs/guides/review) with filters (24h / 7d / 30d / all) and a breakdown by author |
+
+The light or dark theme follows the system's.
+
+## Security
+
+- **Read-only**: only `GET` is accepted, and the UI never writes anything.
+- **Local by default**: listens on `127.0.0.1`, and rejects unknown `Host` headers, so that a web page cannot read the repository through DNS rebinding.
+- Data is inserted into the page as text, never as HTML, and the page is served with a strict CSP policy.
+
+## A one-command demo
+
+```bash
+scripts/demo.sh /tmp/fil-demo ~/code/some-git-repo   # the git repository is optional
+cd /tmp/fil-demo && fil serve
+```
+
+The script creates six agents: two that have landed their work, one in conflict, one with a sparse view still making changes, and one that touches a sensitive path.

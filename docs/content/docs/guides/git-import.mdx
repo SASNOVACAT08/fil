@@ -1,0 +1,38 @@
+---
+title: Importing a git repository
+description: Bring over the history of an existing git repository, and what is verified.
+---
+
+```bash
+fil init
+fil import ~/code/my-repo                # history of HEAD → trunk main
+fil import ~/code/front --ref web        # another repository → trunk web
+```
+
+## How it works
+
+fil runs a single `git log` (raw changes, separated by null bytes, against the first parent) and a single `git cat-file --batch` for the content. It does not use a git library: `git` just needs to be installed.
+
+- Each commit becomes a changeset, with `provenance["git.commit"]`.
+- Merges are imported with all their parents; their changes are computed against the first parent.
+- Modes are preserved: file, executable, symbolic link, submodule.
+- **Reimporting costs nothing**: identical content yields the same IDs, so no object is added. The trunk moves forward by compare-and-swap.
+
+## What is verified
+
+The tests import a repository built for the purpose (merge, binary, unicode name with a space, symbolic link turned into a file, permission change, empty commit, rename). For **every commit**, they compare files, modes and content with `git ls-tree` and `git cat-file`.
+
+On ripgrep (2,381 commits):
+- the import takes 1.2 s;
+- the history is identical to git's;
+- at the last commit, the content of all 231 files is identical;
+- the files changed across 500 commits match git.
+
+After a large import, [`fil repack`](/docs/concepts/storage#packs) greatly reduces the space used.
+
+## Limits
+
+- Only the history of `HEAD` is imported, not other branches or tags.
+- A partial (shallow) git clone is rejected, because parents are missing.
+- Paths that are not UTF-8 are rejected.
+- Exporting to git is not possible yet, so there is no push to GitHub: it is planned in the [roadmap](/docs/roadmap).

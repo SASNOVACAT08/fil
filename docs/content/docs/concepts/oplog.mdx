@@ -1,0 +1,40 @@
+---
+title: Oplog and undo
+description: Every operation is recorded, and every one can be undone.
+---
+
+## The operation log
+
+Every action that changes a workspace's state appends a line to `.fil/oplog`:
+
+```json
+{"time":1795828369,"workspace":"bob","op":"land","before":"46e25ea…","after":"46e25ea…",
+ "refs":[{"name":"main","from":"898b28b…","to":"b5ba660…"}]}
+```
+
+| `op` | When |
+| --- | --- |
+| `workspace add` | workspace created |
+| `workspace remove` | workspace removed (`@` keeps its last state) |
+| `snapshot` | the files on disk changed |
+| `commit` | `fil commit` |
+| `land` / `land (conflict)` | `fil land` |
+| `resolve` | `fil resolve` |
+| `undo N` | `fil undo` |
+
+`fil oplog` shows the operations of the current workspace, or of all workspaces when run outside a workspace. An operation's ID is its line number.
+
+## `fil undo`
+
+```bash
+fil undo        # undoes this workspace's last operation
+fil undo 14     # puts the workspace back in its state from before operation 14
+```
+
+- **Files on disk** return to their previous state. Since every command starts with a snapshot, `fil undo` right after an edit undoes that edit.
+- **Redo**: `undo` is itself an operation, so a second `fil undo` redoes what was undone.
+- **Trunks**: if the operation had moved a trunk (a `land`), it is moved back **only if nobody has moved it since**. Otherwise it is left as is and reported in `refs_kept`, so another agent's work is never erased.
+
+```json
+{"undone":14,"wc":"c3c91db…","refs_reverted":["main"],"refs_kept":[]}
+```

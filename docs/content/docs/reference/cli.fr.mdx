@@ -1,0 +1,91 @@
+---
+title: Commandes
+description: Toutes les commandes de fil, leurs options et leurs codes de sortie.
+---
+
+## Options globales
+
+| Option | Effet |
+| --- | --- |
+| `--json` | une seule ligne de JSON sur la sortie standard, sans champs vides (voir [Sorties](/fr/docs/reference/json)) |
+| `--full-ids` | identifiants complets de 64 caractères au lieu des préfixes de 12 |
+| `--help`, `--version` | aide, version |
+
+## Codes de sortie
+
+| Code | Sens | Commandes |
+| --- | --- | --- |
+| `0` | succès | toutes ; couper la sortie (`fil log \| head`) n'est pas une erreur |
+| `1` | erreur, avec un message `error: …` sur la sortie d'erreur ; aussi une commande ou une option mal tapée | toutes |
+| `2` | conflit à résoudre, ou deux chemins qui ne peuvent pas coexister | `land`, `ship`, `pull` ; `commit` tant qu'un conflit reste ouvert |
+| `3` | vérification échouée : le trunk n'a pas bougé | `land --verify`, `ship --verify` |
+| `4` | chemin réclamé par un autre agent | `claim`, `land`, `ship` |
+| `5` | secrets détectés, rien n'a été enregistré (voir [Pare-feu à secrets](/fr/docs/guides/secrets)) | `commit`, `ship` |
+
+## Comportements communs
+
+Dans un workspace, **chaque commande commence par capturer les fichiers du disque** (snapshot).
+
+Les dates de la sortie texte sont en UTC au format ISO 8601 (`2026-11-29T21:08:04Z`), les durées en `45s`, `30m`, `2h5m`, `3d` ; `--json` garde les secondes Unix.
+
+Une commande de git que fil n'a pas (`add`, `checkout`, `branch`, `merge`, `rebase`, `reset`, `stash`, `blame`, `rm`…) sort avec le code 1 et donne l'équivalent dans fil.
+
+## Dépôt
+
+| Commande | Description |
+| --- | --- |
+| `fil init` | crée un dépôt vide (`.fil/`) dans le dossier courant |
+| `fil import <git_dir> [--ref main]` | importe l'histoire de `HEAD` d'un dépôt git vers un trunk |
+| `fil repack [--all]` | regroupe les objets dans un [pack](/fr/docs/concepts/storage#packs), beaucoup plus petit sur le disque ; `--all` fusionne aussi les packs existants |
+| `fil refs` | liste les refs : trunks et `ws.<nom>` |
+| `fil serve [--addr 127.0.0.1:7777]` | lance l'[interface web](/fr/docs/guides/web-ui) en lecture seule |
+| `fil remote add <name> <url> [--token T]` / `fil remote list` | les hubs avec qui partager (serveur de partage, pas encore publié) |
+| `fil push [remote=origin] [--trunk main]` | envoie un trunk au hub (fast-forward seulement) |
+| `fil pull [remote=origin] [--trunk main]` | récupère un trunk ; les changesets locaux non envoyés sont rejoués par-dessus ; **code 2** s'ils sont en conflit |
+| `fil clone <url> <dir> [--token T]` | copie un dépôt d'un hub dans un nouveau dossier |
+| `fil mcp [--dir D] [--structured]` | lance le [serveur MCP](/fr/docs/guides/mcp) sur stdio, dans le workspace courant ou dans `D` ; `--structured` renvoie du JSON pour le code mode |
+| `fil review [--since 24h] [--trunk main]` | la [revue](/fr/docs/guides/review) classée par risque |
+| `fil release <name> [rev] [--trunk T]` | nomme un changeset déjà sur le trunk (par défaut sa tête) comme [release](/fr/docs/guides/releases), avec les notes depuis la précédente ; une release ne bouge jamais |
+| `fil releases` | les releases, de la plus récente à la plus ancienne |
+
+## Lire l'historique
+
+| Commande | Description |
+| --- | --- |
+| `fil log [rev=main] [-n 20]` | historique des premiers parents, du plus récent au plus ancien ; `-n 0` pour tout |
+| `fil show [rev] [--names] [--full]` | un changeset et son diff par rapport à son premier parent ; par défaut `@` dans un workspace, sinon `main` |
+| `fil diff [from] [to] [--names] [--full]` | ce qui a changé ; sans argument, le travail pas encore commité (du parent de `@` à `@`) ; `to` vaut `@` par défaut (`main` hors d'un workspace), `from` le parent de `to` |
+| `fil ls [rev=main]` | liste des fichiers à une révision |
+| `fil cat <rev> <path>` | contenu brut d'un fichier à une révision, même hors de la vue partielle ; avec `--json`, `{"path","kind","text"}` (refusé pour un fichier binaire) |
+
+Un diff de plus de 1 000 lignes est coupé ; une dernière ligne `… patch cut: N more lines` le signale, et `--full` donne tout. `--names` n'affiche que les chemins modifiés, une ligne `S<tab>chemin` par fichier, avec les mêmes lettres que `git diff --name-status` (`A`, `M`, `D`, `T`). Les révisions s'écrivent `main`, `@`, un préfixe de hash, avec `~N` en option (voir [Nommer une révision](/fr/docs/concepts/changesets#nommer-une-révision)).
+
+## Workspaces
+
+| Commande | Description |
+| --- | --- |
+| `fil workspace add <name> [dir] [--rev R] [--trunk main] [--sparse P]...` | crée un workspace dans un dossier vide ou absent (par défaut, un dossier du même nom) |
+| `fil workspace list` | liste les workspaces |
+| `fil workspace remove <name> [--force]` | [supprime un workspace](/fr/docs/concepts/workspaces#supprimer-un-workspace) : désenregistrement, claims et dossier |
+| `fil status` | modifications (`A`, `M`, `D`, `T`), conflits (`C`), secrets retenus (`X`), puis `ahead N` (commits pas encore intégrés) et `behind N` (changesets arrivés sur le trunk depuis votre base) ; rien du tout si tout est à jour |
+| `fil commit -m <message> [--intent <texte>] [--trace <fichier>] [--meta k=v]...` | fige la copie de travail, avec son [pourquoi](/fr/docs/guides/why) ; refusé s'il reste des conflits, des secrets, ou s'il n'y a rien à committer |
+| `fil why <path> [line] [--rev R]` | quel changeset a écrit ce fichier ou cette ligne, son intention et l'extrait du transcript |
+| `fil trace <rev> [--full]` | le transcript gardé avec un changeset |
+| `fil land [--with <workspace>]... [--verify <cmd>] [--verify-timeout 10m] [--force-claims]` | rebase et intègre sur le trunk, de façon atomique avec les workspaces passés à `--with`. Avec `--verify`, la commande tourne d'abord sur l'arbre fusionné. Codes **2** (conflit), **3** (vérification échouée), **4** (chemin réclamé) |
+| `fil ship -m <message> [options de commit] [options de land]` | `commit` (s'il y a des changements) puis `land`, en une commande : la façon habituelle de mettre son travail sur le trunk. Mêmes options et mêmes codes que les deux commandes ; s'il n'y a rien de nouveau sur le disque, les commits déjà faits partent quand même |
+| `fil claim <path>... [--ttl 30m] [--intent <texte>]` | réclame des chemins avant d'y travailler (durée au-dessus de 0) ; **code 4** si un autre agent les détient |
+| `fil unclaim [path]...` | libère ses claims (tous, sans argument) |
+| `fil claims` | les claims actifs de tous les agents |
+| `fil resolve <path>...` | marque des chemins comme résolus en gardant leur contenu actuel |
+| `fil expand <path>...` | ajoute des chemins à la vue partielle et les écrit sur le disque |
+| `fil oplog [-n 50]` | les dernières opérations du workspace, ou de tous les workspaces hors d'un workspace ; `-n 0` pour tout |
+| `fil undo [op]` | annule une opération (par défaut la dernière) et dit ce qui a bougé ; refaire `undo` la rétablit. Une erreur si l'opération n'a rien laissé à annuler (le trunk a rebougé depuis) |
+
+## Fichiers de configuration
+
+| Fichier | Où | Rôle |
+| --- | --- | --- |
+| `.filignore` | racine du workspace | noms de fichiers ou de dossiers ignorés, à n'importe quelle profondeur |
+| `.filreview` | racine du dépôt, à la tête du trunk | préfixes de chemins sensibles pour `fil review` |
+| `.filsecrets` | racine du workspace | chemins autorisés malgré le [pare-feu à secrets](/fr/docs/guides/secrets) (faux positifs) |
+| `.fil` (fichier) | racine du workspace | pointeur : chemin du dépôt, nom, trunk, vue partielle |

@@ -1,0 +1,4 @@
+{
+  "title": "Guides",
+  "pages": ["agents", "mcp", "coordination", "why", "secrets", "git-import", "review", "releases", "web-ui", "shell"]
+}

@@ -1,0 +1,43 @@
+---
+title: Introduction
+description: fil is a version control system written in Rust, designed for dozens of LLM agents working on the same code at the same time.
+---
+
+## Why a new version control system?
+
+Git was designed for humans working offline, each on their own full copy. LLM agents change the picture: there are many of them, they are always online, fast, and they read everything the tool prints. Several teams have reached the same conclusion. Anthropic replaced git with **Scion** for its monorepo ([Redesigning source control](https://www.anthropic.com/research/redesigning-source-control)). Cursor rebuilt git's storage on a write-ahead log in S3 ([Git at any scale](https://cursor.com/blog/git-at-any-scale)).
+
+| What gets in agents' way with git | What fil does |
+| --- | --- |
+| `index.lock`: parallel agents block each other | No index, no staging. One workspace per agent; commits take no lock |
+| Rebase or merge stuck halfway | Conflicts are **data** recorded in the working copy. `land` always succeeds (exit code 2) |
+| Fear of breaking things, no reliable undo | Operation log: `undo` reverts any operation, `undo` again redoes it |
+| Verbose output, pager, interactive prompts | Stable tab-separated text, `--json` with no empty fields, 12-character IDs, default limits, stable exit codes |
+| No way to tell which agent did what | `provenance` in every changeset: workspace, original git commit, resolved conflicts |
+| Large repositories, large files | Content-defined chunking, sparse workspaces, files materialized on demand |
+| Integrating N agents onto `main` | `land`: rebase + 3-way merge + compare-and-swap, with automatic retry. Atomic across several trunks |
+
+## What's in the box
+
+- **Content-addressed storage** (BLAKE3 + zstd): an append-only write-ahead log, refs updated by compare-and-swap, and large files split into chunks.
+- **Workspaces**: one folder per agent, a working copy captured automatically on every command, with an optional sparse view.
+- **`land`**: concurrent integration without a central queue, non-blocking conflicts, atomic across several repositories.
+- **The why**: every line traces back to its changeset, its intent and the agent's transcript (`fil why`).
+- **A secrets firewall**: a file containing an API key or a private key never enters storage.
+- **Claims and verified land**: you claim a path before working on it, and tests run on the merged tree before the trunk moves.
+- **`fil review`**: what was recently landed, ranked by risk, with the reasons.
+- **`fil ship` and `fil release`**: commit and land in one command; name a version that will never move, with its notes.
+- **`fil mcp`**: an MCP server for Claude Code, Cursor and other clients.
+- **`fil serve`**: a GitHub-style web UI, with code, changesets, diffs, live agents, activity and review.
+- **Import from git**, verified commit by commit against git itself.
+
+<Callout type="warn" title="Prototype">
+  fil is a prototype. The storage format may still change, the sharing server is not published yet, and there is no push to GitHub yet. See [Known limits](/docs/reference/limits) and the [roadmap](/docs/roadmap).
+</Callout>
+
+<Cards>
+  <Card title="Quickstart" href="/docs/quickstart" description="Build, create a repository, run two agents." />
+  <Card title="Concepts" href="/docs/concepts/changesets" description="Changesets, workspaces, land, oplog, storage." />
+  <Card title="Running agents" href="/docs/guides/agents" description="The recommended loop and a ready-to-use script." />
+  <Card title="CLI reference" href="/docs/reference/cli" description="Every command, option and exit code." />
+</Cards>

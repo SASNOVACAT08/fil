@@ -1,0 +1,74 @@
+---
+title: Workspaces
+description: Un dossier par agent, une copie de travail qui est elle-même un changeset, et des vues partielles.
+---
+
+## La copie de travail est un changeset
+
+Chaque workspace a une ref `ws.<nom>` qui pointe vers sa **copie de travail**, notée `@`. `@` est un changeset ordinaire dont le parent est le dernier changeset sur lequel l'agent s'appuie.
+
+**Chaque commande lancée dans un workspace commence par un snapshot** : fil lit le dossier, et si quelque chose a changé, il réécrit `@` et l'enregistre dans le [journal des opérations](/fr/docs/concepts/oplog). Conséquences :
+
+- pas de `git add`, pas de zone de staging, pas d'`index.lock` ;
+- rien n'est jamais perdu : chaque état capturé reste dans le stockage et dans l'oplog ;
+- deux commandes lancées en même temps dans le **même** workspace ne corrompent rien : la deuxième échoue proprement, parce que la ref a bougé.
+
+`fil commit -m "…"` fige `@` en changeset terminé et ouvre une nouvelle copie de travail vide par-dessus.
+
+## Créer un workspace
+
+```bash
+fil workspace add <nom> <dossier> [--rev R] [--trunk main] [--sparse chemin]...
+```
+
+- `--trunk` : la ref sur laquelle ce workspace intègre son travail (par défaut `main`).
+- `--rev` : le point de départ (par défaut la tête du trunk).
+- Le dossier doit être vide ou ne pas exister. fil y écrit les fichiers et un fichier pointeur `.fil` (chemin du dépôt, nom, trunk, vue partielle).
+
+## Supprimer un workspace
+
+```bash
+fil workspace remove <nom> [--force]
+```
+
+Le workspace est désenregistré, ses claims sont libérés et son dossier est supprimé.
+
+- **Refusé** s'il reste des changements non commités, des conflits, des fichiers retenus par le pare-feu à secrets, ou des changesets pas encore intégrés au trunk. `--force` les abandonne ; le dernier `@`, affiché par la commande, reste lisible avec `fil show` (sauf les fichiers à secrets, jamais stockés).
+- **Toujours refusé**, même avec `--force` : le workspace principal (le premier créé dans le dépôt), celui depuis lequel la commande est lancée, et un dossier qui en contient un autre.
+- Si le dossier a disparu ou n'est plus celui du workspace, son travail ne peut pas être vérifié : `--force` le désenregistre sans rien supprimer sur le disque.
+
+<Callout type="warn">Les fichiers ignorés par `.filignore` (`.env`, `node_modules`…) ne sont pas capturés : ils disparaissent avec le dossier.</Callout>
+
+## Ignorer des fichiers
+
+Un fichier `.filignore` à la racine du workspace liste des **noms** de fichiers ou de dossiers à ignorer, un par ligne, à n'importe quelle profondeur :
+
+```text title=".filignore"
+target
+node_modules
+.env
+```
+
+<Callout type="warn">Ce ne sont que des noms exacts, pas des motifs comme dans `.gitignore`.</Callout>
+
+## Workspaces partiels
+
+Sur un gros dépôt, un agent n'a souvent besoin que d'un dossier :
+
+```bash
+fil workspace add dave dave --sparse docs --sparse crates/core
+```
+
+- Seuls les chemins sous `docs/` et `crates/core/` sont écrits sur le disque.
+- Le reste reste lisible **sans être écrit sur le disque** : `fil ls @`, `fil cat @ chemin/vers/fichier`.
+- Un fichier absent parce qu'il est hors de la vue n'est **pas** considéré comme supprimé.
+- `fil expand <chemin>...` ajoute des chemins à la vue et les écrit sur le disque.
+- Un fichier créé par l'agent hors de la vue rejoint automatiquement la vue.
+
+<Callout title="Et un vrai système de fichiers virtuel ?">
+  Un montage FUSE ou NFS où les fichiers arrivent dès qu'on les lit (comme les checkouts virtualisés de Scion) n'est pas encore là. Les workspaces partiels plus `expand` couvrent le besoin principal sans extension noyau. Voir la [feuille de route](/fr/docs/roadmap).
+</Callout>
+
+## Sécurité à l'écriture
+
+L'historique peut venir de n'importe où, par exemple d'un dépôt git importé. fil refuse d'écrire un chemin absolu, un chemin contenant `..`, `.` ou `.fil`, et tout chemin qui passerait par un lien symbolique.

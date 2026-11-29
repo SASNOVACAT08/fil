@@ -1,0 +1,96 @@
+---
+title: Démarrage rapide
+description: De zéro à deux agents qui intègrent leur travail sur main, en cinq minutes.
+---
+
+<Steps>
+<Step>
+
+### Compiler fil
+
+Il faut Rust 1.89 ou plus récent. `git` n'est nécessaire que pour importer un dépôt existant.
+
+```bash
+cargo install --path .     # installe fil dans ~/.cargo/bin
+fil --help
+```
+
+</Step>
+<Step>
+
+### Créer un dépôt
+
+Un dépôt fil, c'est un dossier `.fil/` qui contient le stockage. Il n'y a pas de fichiers de travail à la racine : chaque agent travaille dans son propre workspace.
+
+```bash
+mkdir projet && cd projet
+fil init
+```
+
+Pour partir d'un dépôt git existant (seule l'histoire de `HEAD` est importée) :
+
+```bash
+fil import ~/code/mon-depot
+fil log -n 5
+```
+
+</Step>
+<Step>
+
+### Créer un workspace par agent
+
+```bash
+fil workspace add alice      # dans le dossier alice/
+fil workspace add bob
+```
+
+Chaque workspace est un dossier normal. Le fichier `.fil` qu'il contient pointe vers le dépôt.
+
+</Step>
+<Step>
+
+### Travailler, committer, intégrer
+
+```bash
+cd alice
+echo "hello" > hello.txt
+fil status          # A  hello.txt
+fil ship -m "Add hello"   # commit + land : alice: landed 1 changeset(s) on main
+```
+
+Il n'y a pas de `add` : chaque commande commence par capturer les fichiers du disque. `fil ship` enchaîne `fil commit` et `fil land` ; on peut aussi les lancer séparément, par exemple pour faire plusieurs commits avant d'intégrer.
+
+</Step>
+<Step>
+
+### Voir un conflit sans rester bloqué
+
+```bash
+cd ../bob
+echo "salut" > hello.txt
+fil commit -m "Add hello (fr)"
+fil land; echo "exit $?"     # conflicts in hello.txt ... exit 2
+fil status                   # C  hello.txt, et "behind 1" : main a avancé
+cat hello.txt                # marqueurs <<<<<<< yours / ||||||| base / ======= / >>>>>>> trunk
+echo "hello / salut" > hello.txt
+fil commit -m "Merge greetings"
+fil land                     # landed
+```
+
+`main` n'a pas bougé pendant le conflit, et bob n'est jamais resté coincé « au milieu d'un rebase ».
+
+</Step>
+<Step>
+
+### Ouvrir l'interface web
+
+```bash
+cd .. && fil serve      # http://127.0.0.1:7777
+```
+
+</Step>
+</Steps>
+
+<Callout title="Pour les agents">
+  La sortie texte est stable et économe en tokens ; `--json` donne une seule ligne de JSON, sans champs vides. Les erreurs vont sur la sortie d'erreur avec le code 1 (une commande mal tapée aussi), les conflits sortent avec le code 2. Une habitude de git (`fil add`, `fil checkout`, `fil reset`…) donne l'équivalent dans fil. Voir [Faire travailler des agents](/fr/docs/guides/agents).
+</Callout>

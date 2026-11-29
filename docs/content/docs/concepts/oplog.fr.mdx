@@ -1,0 +1,40 @@
+---
+title: Oplog et undo
+description: Chaque opération est enregistrée, et chacune s'annule.
+---
+
+## Le journal des opérations
+
+Chaque action qui change l'état d'un workspace ajoute une ligne à `.fil/oplog` :
+
+```json
+{"time":1795828369,"workspace":"bob","op":"land","before":"46e25ea…","after":"46e25ea…",
+ "refs":[{"name":"main","from":"898b28b…","to":"b5ba660…"}]}
+```
+
+| `op` | Quand |
+| --- | --- |
+| `workspace add` | création du workspace |
+| `workspace remove` | suppression du workspace (`@` garde son dernier état) |
+| `snapshot` | les fichiers du disque ont changé |
+| `commit` | `fil commit` |
+| `land` / `land (conflict)` | `fil land` |
+| `resolve` | `fil resolve` |
+| `undo N` | `fil undo` |
+
+`fil oplog` affiche les opérations du workspace courant, ou de tous les workspaces quand on le lance hors d'un workspace. L'identifiant d'une opération est son numéro de ligne.
+
+## `fil undo`
+
+```bash
+fil undo        # annule la dernière opération de ce workspace
+fil undo 14     # remet le workspace dans l'état d'avant l'opération 14
+```
+
+- Les **fichiers du disque** reviennent à l'état d'avant. Comme chaque commande commence par un snapshot, `fil undo` juste après une modification annule cette modification.
+- **Refaire** : `undo` est lui-même une opération, donc un deuxième `fil undo` refait ce qui a été annulé.
+- **Les trunks** : si l'opération avait déplacé un trunk (un `land`), il revient en arrière **seulement si personne ne l'a déplacé depuis**. Sinon il est laissé tel quel et signalé dans `refs_kept`, pour ne jamais effacer le travail d'un autre agent.
+
+```json
+{"undone":14,"wc":"c3c91db…","refs_reverted":["main"],"refs_kept":[]}
+```

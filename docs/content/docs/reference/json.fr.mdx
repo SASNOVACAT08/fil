@@ -1,0 +1,148 @@
+---
+title: Sorties
+description: Les deux formats de sortie, texte et JSON, et leurs règles pour économiser les tokens.
+---
+
+Chaque token qu'un agent lit est payé, et il est relu à chaque tour suivant de la conversation. Les sorties de fil sont donc conçues pour être **courtes**, sans rien perdre.
+
+## Règles communes
+
+- **Identifiants de 12 caractères** : on peut les retaper tels quels, et fil refuse un préfixe qui désignerait plusieurs objets plutôt que d'en choisir un. `--full-ids` donne les 64 caractères.
+- **Limites par défaut** : `log` affiche 20 changesets, `oplog` 50 opérations, et un diff est coupé après 1 000 lignes. Une dernière ligne qui commence par `…` dit ce qui a été coupé et comment l'obtenir (`-n`, `--full`).
+- **Pas de couleur, de pager ni de question interactive.**
+
+## Texte (par défaut) : le format des agents
+
+Un enregistrement par ligne, des tabulations entre les champs, aucune décoration. Ce format est **stable** : un agent ou un script peut s'y fier.
+
+```text
+$ fil log -n 3
+d78feb43c09f	erin	Rotate keys weekly; drop old file
+b5ba6607c9b5	bob	Add notes
+898b28b0e338	alice	Document the agent workflow
+… more (use -n to see further; -n 0 for all)
+```
+
+```text
+$ fil show main --names
+changeset	d78feb43c09f
+parents	b5ba6607c9b5
+author	erin
+time	2026-11-28T01:12:49Z
+provenance	workspace=erin
+
+Rotate keys weekly; drop old file
+
+D	.github/ISSUE_TEMPLATE/feature_request.md
+A	crates/core/policy.rs
+```
+
+| Commande | Une ligne par… |
+| --- | --- |
+| `log` | changeset : `id`, auteur, titre |
+| `status`, `show --names`, `diff --names` | fichier : statut (`A` `M` `D` `T`, `C` pour un conflit, `X` pour un fichier en quarantaine suivi de la règle), chemin |
+| `ls` | fichier : type, chemin |
+| `refs` | ref : nom, id |
+| `workspace list` | workspace : nom, trunk, dossier |
+| `oplog` | opération : numéro, workspace, opération, `@` avant, `@` après |
+| `review` | changeset : risque, id, auteur, `+a -r`, titre ; puis une ligne `<tab>- raison` par raison |
+| `claims` | claim : workspace, chemin, secondes restantes, intention |
+
+## JSON (`--json`) : pour les programmes
+
+Une seule ligne. **Les champs vides sont omis** : pas de `null`, de `""`, de `[]` ni de `{}`. Un champ absent veut dire vide. Par exemple, pas de `conflicts` signifie aucun conflit, et pas de `parents` signifie que le changeset est une racine.
+
+Mesuré sur le dépôt de démo, pour `log -n 20` : de 9 287 à 4 584 octets en JSON (−51 %), et 1 860 octets en texte.
+
+### `status`
+
+```json
+{"changes":[{"path":"NOTES.txt","status":"M"}],"conflicts":["NOTES.txt"],"message":"Add my notes",
+ "parent":"b5ba6607c9b5","trunk":"main","wc":"7224590d57e6","workspace":"carol",
+ "blocked":[{"path":"config.py","rule":"aws-access-key","line":2}]}
+```
+
+`blocked` liste les fichiers en quarantaine (voir [Pare-feu à secrets](/fr/docs/guides/secrets)).
+
+### `commit`
+
+```json
+{"committed":"73e3444a8eea","wc":"fcee41d0b2c7"}
+```
+
+### `land`
+
+```json
+{"retries":3,"workspaces":[{"workspace":"alice","trunk":"main","landed":["73e3444a8eea"],
+ "head":"73e3444a8eea","wc":"fcee41d0b2c7"}]}
+```
+
+En cas de conflit (code de sortie 2), il n'y a pas de `landed`, `head` est la tête du trunk, qui n'a pas bougé, et `conflicts` liste les chemins à résoudre.
+
+Avec `--verify`, chaque workspace a un champ `verify` :
+
+```json
+{"verify":{"command":"cargo test","ok":false,"exit":101,"timed_out":false,"ms":5321,
+ "tree":"2dcd00b90c4c","output":"…les 40 dernières lignes…"}}
+```
+
+### `log`
+
+Seulement le titre (la première ligne du message) ; `show` donne le message complet.
+
+```json
+{"changesets":[{"author":"erin","id":"d78feb43c09f","parents":["b5ba6607c9b5"],
+ "provenance":{"workspace":"erin"},"time":1795828369,"title":"Rotate keys weekly; drop old file"}],"more":true}
+```
+
+### `show` et `diff`
+
+Les mêmes métadonnées que `log` (pour `show`), plus :
+
+```json
+{
+  "changes": [{ "path": "src/a.rs", "status": "M",
+                "old": { "blob": "…", "kind": "file" }, "new": { "blob": "…", "kind": "file" } }],
+  "patch": "diff src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ …"
+}
+```
+
+Avec `--names`, il n'y a pas de `patch`. Si le patch a été coupé, `patch_lines_cut` donne le nombre de lignes manquantes (`--full` pour tout).
+
+### `review`
+
+```json
+{
+  "trunk": "main", "since": 1795223569,
+  "changesets": [{ "id": "d78feb4…", "author": "erin", "workspace": "erin", "time": 1795828369,
+                   "title": "Rotate keys weekly; drop old file", "files": 2, "added": 1, "removed": 22,
+                   "score": 9, "risk": "high",
+                   "reasons": ["touches sensitive path crates/core/", "deletes 1 file(s)"] }],
+  "by_author": { "erin": 1 }
+}
+```
+
+### `why`
+
+```json
+{"id":"3c5cb76f6d67","author":"erin","time":1795863111,"title":"Rotate keys weekly; drop old file",
+ "message":"Rotate keys weekly; drop old file","intent":"Limit exposure if a key leaks","line":1,
+ "path":"crates/core/policy.rs","committed":true,"trace":"8f1e0c2a9b3d",
+ "provenance":{"model":"claude-opus-5-5","workspace":"erin"},"excerpt":["{\"role\":\"assistant\",…}"]}
+```
+
+### Autres
+
+| Commande | Sortie |
+| --- | --- |
+| `oplog` | `{"ops":[{"id":24,"workspace":"erin","op":"land","before":"…","after":"…","refs":[…],"time":…}],"more":true}` |
+| `undo` | `{"undone":14,"wc":"…","refs_reverted":["main"]}` |
+| `expand` | `{"materialized":12}` |
+| `workspace add` | `{"workspace":"alice","wc":"…"}` |
+| `workspace remove` | `{"workspace":"alice","path":"…","wc":"…","deleted":true,"claims_released":1}` |
+| `import` | `{"commits":2381,"blobs":5207,"tip":"…"}` |
+| `resolve` | `{}` quand plus rien n'est en conflit, sinon `{"remaining":[…]}` |
+| `claim` | `{"claimed":[{"path":"src/auth","intent":"…","since":…,"until":…}]}` |
+| `claims` | `[{"workspace":"alice","path":"src/auth","intent":"…","since":…,"until":…}]` |
+| `unclaim` | `{"released":1}` |
+| `trace` | `{"id":"…","trace":"…","text":"…"}` (et `lines_cut` si coupé) |

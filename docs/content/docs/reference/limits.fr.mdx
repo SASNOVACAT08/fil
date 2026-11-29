@@ -1,0 +1,26 @@
+---
+title: Limites connues
+description: Ce que fil ne fait pas encore, ou fait de façon simplifiée.
+---
+
+| Limite | Impact | Piste |
+| --- | --- | --- |
+| Chaque commande liste tous les fichiers du workspace (sans relire ceux qui n'ont pas changé) | grandit avec le nombre de fichiers | surveillance du système de fichiers |
+| `why`, clone et premier push parcourent tout l'historique | `why` : 4 s pour une ligne vieille de 100 000 changesets | index de l'historique par chemin (phase 4) |
+| Un merge importé de git dans la partie à envoyer fait comparer les historiques entiers | `push`, `pull` plus lents dans ce cas | numéros de génération |
+| `repack` se lance à la main | sans lui, le stockage grossit d'un fichier par objet | déclenchement automatique, fusion progressive des packs |
+| `repack` garde aussi les objets que plus rien ne référence | un peu de place perdue | ramasse-miettes |
+| `repack` compresse au niveau 19 | environ 750 Mo de mémoire au pic sur 170 000 objets | niveau réglable |
+| En conflit, les commits de l'agent sont regroupés en un seul | perte du découpage, dans ce cas seulement | rebase commit par commit avec conflits par commit |
+| `.filignore` : noms exacts seulement | pas de motifs | motifs façon gitignore |
+| Pas de vrai système de fichiers virtuel | vues partielles et `expand` explicites | FUSE (macFUSE) ou serveur NFS local |
+| Atomicité multi-trunks au sein d'un seul stockage | pas de transaction entre machines | serveur (phase 3) |
+| Lire plusieurs refs n'en donne pas une image cohérente | sans effet sur la justesse de `land`, vérifiée sous verrou | lecture sous verrous partagés |
+| Import git : `HEAD` seulement, chemins UTF-8, pas de clone partiel | — | import des branches et des tags |
+| Pas d'export vers git | pas de push vers GitHub | phase 5 |
+| Le hub de partage n'est pas encore publié | `remote`, `push`, `pull` et `clone` n'ont pas de serveur public à qui parler | publication du hub |
+| `--verify-timeout` tue le shell, pas ses processus enfants | un processus lancé par les tests peut survivre | groupe de processus |
+| Pare-feu à secrets : règles à haute confiance seulement | un mot de passe sans format reconnaissable passe ; l'historique importé de git n'est pas vérifié | règles configurables, vérification à l'import |
+| Copier un dossier de workspace garde son pointeur `.fil` | la copie écrit dans le même workspace que l'original | identifiant de dossier dans le pointeur |
+| Claims : préfixes de chemins seulement | pas de motifs comme `*.rs` | motifs glob |
+| Interface web en lecture seule | pas de revue ni de commentaire depuis le navigateur | — |

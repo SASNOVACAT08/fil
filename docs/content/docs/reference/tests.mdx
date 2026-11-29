@@ -1,0 +1,220 @@
+---
+title: Tests and scenarios
+description: Running fil's tests, what they guarantee, and scenarios to replay by hand.
+---
+
+## Running the tests
+
+```bash
+cargo test                                 # everything
+cargo test --test scenarios                # the end-to-end scenarios
+cargo test --test scenarios claim          # those whose name contains "claim"
+```
+
+| File | What it covers |
+| --- | --- |
+| `src/*.rs` | unit tests: merging, storage, packs, compare-and-swap, secrets, line attribution |
+| `tests/scenarios.rs` | short scenarios through the `fil` command, listed below |
+| `tests/workspace.rs` | conflicts, undo, 50 agents in parallel, multi-trunk, verification, claims, secrets, `why` |
+| `tests/import.rs` | git import compared with git, commit by commit |
+| `tests/mcp.rs` | the MCP server, in text and structured mode |
+
+`push`, `pull` and `clone` are tested with the hub, which is not published yet.
+
+Each test works in a temporary directory. In `tests/scenarios.rs`, that directory (`fil-sc-<name>-<pid>`) is deleted when the test passes and kept when it fails, so you can inspect it.
+
+## Automated scenarios
+
+All of them are in `tests/scenarios.rs`.
+
+### Getting started
+
+| Test | Guarantee |
+| --- | --- |
+| `first_commit_on_an_empty_repository_creates_main` | the first `land` in an empty repository creates `main` |
+| `commands_outside_a_repository_or_workspace_say_why` | outside a workspace, the error says why |
+| `a_workspace_needs_a_new_name_and_an_empty_directory` | name already taken or directory not empty: refused, nothing is overwritten |
+| `a_workspace_can_start_from_an_older_revision` | `--rev` starts from the past, `land` rebases onto the current trunk |
+
+### Status and history
+
+| Test | Guarantee |
+| --- | --- |
+| `status_tells_added_modified_and_deleted_apart` | letters `A`, `M`, `D` |
+| `an_edit_put_back_is_not_a_change` | reverting your edit by hand leaves nothing to commit |
+| `diff_log_show_and_cat_read_any_revision` | `log` gives the title, `show` the whole message |
+| `log_says_when_there_is_more` | `-n` cuts and says so; `-n 0` gives everything |
+| `long_diffs_are_cut_unless_asked_in_full` | diff cut beyond 1,000 lines, unless `--full` |
+| `ids_are_short_by_default_and_any_unique_prefix_works` | prefixes, `--full-ids`, unknown revisions |
+| `a_closed_pipe_is_not_an_error` | `fil cat … \| head` succeeds |
+
+### What gets recorded
+
+| Test | Guarantee |
+| --- | --- |
+| `filignore_names_are_ignored_at_any_depth` | exact names, at any depth |
+| `awkward_names_and_contents_survive_the_round_trip` | spaces, accents, empty file, CRLF, binary split into chunks |
+| `executable_bits_and_symlinks_are_kept` | executable bit and symbolic links |
+| `a_file_can_become_a_directory_and_back` | the other workspaces follow |
+| `deleting_the_last_file_of_a_directory_removes_it_everywhere` | no empty directory left behind |
+
+### Several agents
+
+| Test | Guarantee |
+| --- | --- |
+| `agents_on_different_files_never_conflict` | landing without conflict |
+| `separate_lines_of_one_file_merge_but_adjacent_ones_conflict` | distant lines merged, neighboring lines in conflict |
+| `two_agents_making_the_same_change_is_not_a_conflict` | identical change: clean |
+| `delete_against_modify_conflicts_and_keeps_the_surviving_file` | in both directions, the modified version stays on disk |
+| `binary_and_add_add_conflicts_never_get_silently_merged` | conflict, `main` untouched |
+| `resolve_keeps_the_current_content_and_review_flags_the_resolution` | `commit` refused before resolution (code 2); `review` flags the resolution |
+| `a_conflict_stays_open_while_markers_remain` | diff3 markers; a half-resolved file stays in conflict |
+| `paths_that_cannot_coexist_on_disk_never_reach_the_trunk` | `dir` vs `dir/f`, `README` vs `readme`: code 2, `main` untouched, the repository stays usable |
+| `status_says_how_far_the_workspace_is_from_its_trunk` | `ahead` and `behind`, then nothing after `land` |
+| `accents_written_composed_or_decomposed_are_one_file_on_macos` | macOS: composed or decomposed `é`, a single file; recreated decomposed, it is a modification |
+| `ship_commits_and_lands_in_one_step` | commit + land; commits already made; up to date; codes 2 and 3 like `land` |
+| `git_habits_and_typos_are_plain_errors_with_a_way_forward` | `add`, `checkout`: the fil equivalent; typo: code 1, not 2; `diff` and `show` with no argument |
+| `landing_with_nothing_to_land_updates_the_workspace` | update without losing work in progress |
+| `uncommitted_edits_on_top_of_a_commit_stay_local_when_landing` | only what is committed is landed |
+| `several_commits_land_in_order_on_a_moved_trunk` | order and split are kept |
+| `landing_two_workspaces_of_the_same_trunk_together_is_refused` | `--with` requires different trunks |
+
+### Undo and oplog
+
+| Test | Guarantee |
+| --- | --- |
+| `undoing_a_land_never_erases_another_agents_work` | the trunk that moved again is kept, and `undo` says it could not undo anything |
+| `undo_only_touches_its_own_workspace` | impossible to undo another agent's operation |
+| `the_oplog_of_a_workspace_lists_its_operations_only` | filtered in a workspace, complete outside |
+
+### Claims
+
+| Test | Guarantee |
+| --- | --- |
+| `claim_paths_cover_subtrees_not_look_alikes` | `src/auth` does not cover `src/authz`; all or nothing |
+| `renewing_and_releasing_claims` | renew without duplicates; you only release your own |
+| `bad_durations_and_paths_are_refused` | invalid durations and paths |
+| `force_claims_lands_anyway` | code 4, then `--force-claims` |
+
+### Verified land
+
+| Test | Guarantee |
+| --- | --- |
+| `a_failing_check_moves_nothing_and_shows_its_output` | code 3, output returned, `FIL_VERIFY=1`, work kept |
+| `the_check_sees_the_committed_tree_not_the_working_copy` | uncommitted work is not verified |
+
+### Secrets
+
+| Test | Guarantee |
+| --- | --- |
+| `each_known_token_format_is_quarantined` | known tokens, private key, `.env.local`, `id_ed25519`, `.p12` |
+| `placeholders_and_templates_are_not_blocked` | dummy values, `.env.example`, certificates |
+| `a_secret_added_to_a_tracked_file_keeps_the_old_version` | `@` keeps the old version, the disk is untouched |
+| `a_secret_in_the_intent_refuses_the_commit` | code 5 |
+
+### Releases
+
+| Test | Guarantee |
+| --- | --- |
+| `releases_name_landed_work_and_never_move` | notes since the previous release, with intents and verification; name never reused; landed work only; usable as a revision |
+
+### Provenance, review, sparse views, storage
+
+| Test | Guarantee |
+| --- | --- |
+| `meta_must_be_key_value_and_cannot_fake_fil_keys` | fil's keys are reserved |
+| `review_scores_size_and_executables` | points, levels and sorting by risk |
+| `a_sparse_workspace_merges_files_it_does_not_hold` | files outside the view follow the trunk |
+| `expand_only_makes_sense_on_a_sparse_workspace` | clear refusals |
+| `history_reads_the_same_after_a_repack` | same history before and after |
+| `caches_can_be_deleted_at_any_time` | without `.fil/cache`, same result |
+
+## Chaos and monkey testing
+
+Two scripts look for what hand-written scenarios do not imagine.
+
+```bash
+cargo build --release
+python3 scripts/monkey.py target/release/fil 1 300 /tmp/fil-monkey-1    # seed 1, 300 steps
+scripts/chaos.sh target/release/fil /tmp/fil-chaos
+```
+
+- **`scripts/monkey.py`**: three agents modify files at random (binaries, symbolic links, accents, secrets, conflict markers, directories that become files…) and run random commands, including with absurd arguments. After each step, it checks: no panic, a documented exit code, errors prefixed with `error:`, valid single-line JSON, files on disk identical to the recorded ones, and an `undo` followed by another `undo` that changes nothing. Each anomaly is a JSON line, and the script exits with code 1 if it finds any. A given seed always produces the same scenario.
+- **`scripts/chaos.sh`**: 12 agents landing at the same time, `kill -9` during `land` and `commit`, a truncated object, a damaged ref, a workspace directory deleted or copied, a read-only repository, a 200 MB file, a verification that exceeds its timeout, a `repack` during `land`s.
+
+This is how the paths that cannot coexist on disk (`dir` vs `dir/f`, `README` vs `readme`, composed or decomposed accents) and the typos that exited with code 2 were found.
+
+## Scenarios by hand
+
+Each scenario starts from a fresh repository: first run this setup, then the scenario, in the same terminal. `alice` works in `A`, `bob` in `B`.
+
+```bash title="Setup"
+cd "$(mktemp -d)" && fil init && fil workspace add alice A
+printf 'a\nb\nc\n' > A/f.txt && echo 1 > A/x && echo 1 > A/y
+(cd A && fil commit -m base && fil land) && fil workspace add bob B
+```
+
+### Conflict, then resolution
+
+```bash
+printf 'a\nALICE\nc\n' > A/f.txt && (cd A && fil commit -m alice && fil land)
+printf 'a\nBOB\nc\n' > B/f.txt && (cd B && fil commit -m bob && fil land); echo "code $?"
+cat B/f.txt
+printf 'a\nALICE and BOB\nc\n' > B/f.txt && (cd B && fil commit -m merge && fil land)
+fil cat main f.txt
+```
+
+Expected: `code 2`, `<<<<<<< yours` and `||||||| base` markers in `B/f.txt`, then `main` contains `ALICE and BOB`.
+
+### Two agents on the same file
+
+```bash
+(cd A && fil claim f.txt --intent "Rewrite f")
+(cd B && fil claim f.txt); echo "code $?"
+(cd A && fil unclaim) && (cd B && fil claim f.txt)
+```
+
+Expected: bob gets `code 4` with alice's name and her intent, then obtains the claim.
+
+### Correct separately, broken together
+
+The rule: `x` and `y` must not both be 2.
+
+```bash
+check='[ "$(cat x)$(cat y)" != 22 ]'
+echo 2 > A/x && (cd A && fil commit -m x && fil land --verify "$check")
+echo 2 > B/y && (cd B && fil commit -m y && fil land --verify "$check"); echo "code $?"
+fil cat main y
+```
+
+Expected: alice gets through, bob gets `code 3` and `main` keeps `y = 1`.
+
+### Leaking a secret
+
+```bash
+printf 'key=%s%s\n' AKIA Z7Q3K9VX2MB4NR8T > A/config
+(cd A && fil status)
+(cd A && fil commit -m oops); echo "code $?"
+```
+
+Expected: `X config secret: aws-access-key line 1`, then `code 5`.
+
+### Going back
+
+```bash
+rm A/f.txt && (cd A && fil undo) && cat A/f.txt
+(cd A && fil undo) && ls A
+```
+
+Expected: the first `undo` brings back `f.txt`, the second redoes the deletion.
+
+### Finding the why
+
+```bash
+printf 'a\nb\nc\nd\n' > A/f.txt
+(cd A && fil commit -m "Add d" --intent "Complete the list" && fil land)
+fil why f.txt 4
+fil review --since all
+```
+
+Expected: `why` shows the title and the intent; `review` lists both changesets.

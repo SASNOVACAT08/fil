@@ -1,0 +1,91 @@
+---
+title: Commands
+description: All of fil's commands, their options and their exit codes.
+---
+
+## Global options
+
+| Option | Effect |
+| --- | --- |
+| `--json` | a single line of JSON on standard output, without empty fields (see [Output](/docs/reference/json)) |
+| `--full-ids` | full 64-character identifiers instead of 12-character prefixes |
+| `--help`, `--version` | help, version |
+
+## Exit codes
+
+| Code | Meaning | Commands |
+| --- | --- | --- |
+| `0` | success | all; cutting the output short (`fil log \| head`) is not an error |
+| `1` | error, with an `error: …` message on standard error; also a mistyped command or option | all |
+| `2` | conflict to resolve, or two paths that cannot coexist | `land`, `ship`, `pull`; `commit` while a conflict remains open |
+| `3` | verification failed: the trunk did not move | `land --verify`, `ship --verify` |
+| `4` | path claimed by another agent | `claim`, `land`, `ship` |
+| `5` | secrets detected, nothing was recorded (see [Secrets firewall](/docs/guides/secrets)) | `commit`, `ship` |
+
+## Common behavior
+
+In a workspace, **every command starts by capturing the files on disk** (snapshot).
+
+Dates in text output are in UTC, in ISO 8601 format (`2026-11-29T21:08:04Z`), durations as `45s`, `30m`, `2h5m`, `3d`; `--json` keeps Unix seconds.
+
+A git command that fil does not have (`add`, `checkout`, `branch`, `merge`, `rebase`, `reset`, `stash`, `blame`, `rm`…) exits with code 1 and gives the fil equivalent.
+
+## Repository
+
+| Command | Description |
+| --- | --- |
+| `fil init` | creates an empty repository (`.fil/`) in the current directory |
+| `fil import <git_dir> [--ref main]` | imports the history of a git repository's `HEAD` into a trunk |
+| `fil repack [--all]` | groups objects into a [pack](/docs/concepts/storage#packs), much smaller on disk; `--all` also merges existing packs |
+| `fil refs` | lists refs: trunks and `ws.<name>` |
+| `fil serve [--addr 127.0.0.1:7777]` | starts the read-only [web UI](/docs/guides/web-ui) |
+| `fil remote add <name> <url> [--token T]` / `fil remote list` | the hubs to share with (sharing server, not published yet) |
+| `fil push [remote=origin] [--trunk main]` | sends a trunk to the hub (fast-forward only) |
+| `fil pull [remote=origin] [--trunk main]` | fetches a trunk; local changesets not yet sent are replayed on top; **code 2** if they conflict |
+| `fil clone <url> <dir> [--token T]` | copies a repository from a hub into a new directory |
+| `fil mcp [--dir D] [--structured]` | starts the [MCP server](/docs/guides/mcp) on stdio, in the current workspace or in `D`; `--structured` returns JSON for code mode |
+| `fil review [--since 24h] [--trunk main]` | the [review](/docs/guides/review), ranked by risk |
+| `fil release <name> [rev] [--trunk T]` | names a changeset already on the trunk (its head by default) as a [release](/docs/guides/releases), with notes since the previous one; a release never moves |
+| `fil releases` | the releases, from newest to oldest |
+
+## Reading history
+
+| Command | Description |
+| --- | --- |
+| `fil log [rev=main] [-n 20]` | first-parent history, newest first; `-n 0` for everything |
+| `fil show [rev] [--names] [--full]` | a changeset and its diff against its first parent; `@` by default in a workspace, otherwise `main` |
+| `fil diff [from] [to] [--names] [--full]` | what changed; with no argument, the work not yet committed (from the parent of `@` to `@`); `to` defaults to `@` (`main` outside a workspace), `from` to the parent of `to` |
+| `fil ls [rev=main]` | list of files at a revision |
+| `fil cat <rev> <path>` | raw content of a file at a revision, even outside the sparse view; with `--json`, `{"path","kind","text"}` (refused for a binary file) |
+
+A diff of more than 1,000 lines is cut; a final `… patch cut: N more lines` line says so, and `--full` gives everything. `--names` shows only the changed paths, one `S<tab>path` line per file, with the same letters as `git diff --name-status` (`A`, `M`, `D`, `T`). Revisions are written `main`, `@`, a hash prefix, with an optional `~N` (see [Naming a revision](/docs/concepts/changesets#naming-a-revision)).
+
+## Workspaces
+
+| Command | Description |
+| --- | --- |
+| `fil workspace add <name> [dir] [--rev R] [--trunk main] [--sparse P]...` | creates a workspace in an empty or missing directory (by default, a directory with the same name) |
+| `fil workspace list` | lists workspaces |
+| `fil workspace remove <name> [--force]` | [removes a workspace](/docs/concepts/workspaces#removing-a-workspace): unregistration, claims and directory |
+| `fil status` | changes (`A`, `M`, `D`, `T`), conflicts (`C`), held-back secrets (`X`), then `ahead N` (commits not yet landed) and `behind N` (changesets that reached the trunk since your base); nothing at all if everything is up to date |
+| `fil commit -m <message> [--intent <text>] [--trace <file>] [--meta k=v]...` | freezes the working copy, with its [why](/docs/guides/why); refused if conflicts or secrets remain, or if there is nothing to commit |
+| `fil why <path> [line] [--rev R]` | which changeset wrote this file or this line, its intent and the transcript excerpt |
+| `fil trace <rev> [--full]` | the transcript kept with a changeset |
+| `fil land [--with <workspace>]... [--verify <cmd>] [--verify-timeout 10m] [--force-claims]` | rebases and lands on the trunk, atomically with the workspaces passed to `--with`. With `--verify`, the command first runs on the merged tree. Codes **2** (conflict), **3** (verification failed), **4** (path claimed) |
+| `fil ship -m <message> [commit options] [land options]` | `commit` (if there are changes) then `land`, in one command: the usual way to put your work on the trunk. Same options and same codes as both commands; if there is nothing new on disk, commits already made are landed anyway |
+| `fil claim <path>... [--ttl 30m] [--intent <text>]` | claims paths before working on them (duration above 0); **code 4** if another agent holds them |
+| `fil unclaim [path]...` | releases your claims (all of them, with no argument) |
+| `fil claims` | the active claims of all agents |
+| `fil resolve <path>...` | marks paths as resolved, keeping their current content |
+| `fil expand <path>...` | adds paths to the sparse view and writes them to disk |
+| `fil oplog [-n 50]` | the latest operations of the workspace, or of all workspaces outside a workspace; `-n 0` for everything |
+| `fil undo [op]` | undoes an operation (the last one by default) and says what moved; running `undo` again restores it. An error if the operation left nothing to undo (the trunk has moved again since) |
+
+## Configuration files
+
+| File | Where | Role |
+| --- | --- | --- |
+| `.filignore` | workspace root | names of files or directories ignored, at any depth |
+| `.filreview` | repository root, at the trunk head | sensitive path prefixes for `fil review` |
+| `.filsecrets` | workspace root | paths allowed despite the [secrets firewall](/docs/guides/secrets) (false positives) |
+| `.fil` (file) | workspace root | pointer: repository path, name, trunk, sparse view |

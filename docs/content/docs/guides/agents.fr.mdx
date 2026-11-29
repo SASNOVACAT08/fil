@@ -1,0 +1,86 @@
+---
+title: Faire travailler des agents
+description: La boucle recommandée, les instructions à donner aux agents, et un script pour en lancer plusieurs.
+---
+
+## La boucle d'un agent
+
+```bash
+fil workspace add "$AGENT" "work/$AGENT"     # une fois
+cd "work/$AGENT"
+fil claim src/module --intent "ce que je vais faire"   # code 4 si un autre agent y travaille
+
+# … l'agent modifie des fichiers …
+fil status                                   # une ligne par fichier : M<tab>chemin, C<tab>chemin ; ahead / behind
+fil diff                                     # ce qui n'est pas encore commité
+fil ship -m "Ce que j'ai fait" --intent "Pourquoi" --verify "cargo test"
+                                             # commit + land ; 0 : intégré ; 2 : conflit ; 3 : tests cassés
+```
+
+| Code de sortie | Sens | Ce que l'agent doit faire |
+| --- | --- | --- |
+| `0` | succès | continuer |
+| `1` | erreur (message sur la sortie d'erreur, préfixé par `error:`) | lire le message ; rien n'a été modifié à moitié |
+| `2` | conflit à résoudre (`land`, ou `commit`/`land` tant qu'il en reste un ; aussi deux chemins qui ne peuvent pas coexister) | ouvrir les fichiers listés (`fil status` : lignes `C`), enlever **tous** les marqueurs, puis `commit` et `land` |
+| `3` | vérification échouée (`land --verify`) | lire la sortie affichée, corriger, `commit`, `land` |
+| `4` | chemin réclamé par un autre agent | travailler ailleurs, attendre l'expiration, ou se coordonner |
+| `5` | secrets détectés (`commit`) | retirer le secret (variable d'environnement), ou ignorer le fichier |
+
+<Callout title="Texte ou JSON ?">
+  Pour un agent LLM, la **sortie texte** suffit et coûte 2 à 4 fois moins de tokens : une ligne par élément, des tabulations, un format stable. Gardez `--json` pour les scripts et les programmes. Voir [Sorties](/fr/docs/reference/json).
+</Callout>
+
+## Instructions à donner à vos agents
+
+À coller dans le `CLAUDE.md` ou `AGENTS.md` de vos agents :
+
+```markdown title="AGENTS.md"
+Ce dépôt utilise fil, pas git.
+- Ton dossier de travail est un workspace fil : ne lance jamais `git`.
+- Il n'y a pas de `add` : fil capture tes fichiers tout seul.
+- Avant de commencer : `fil claim <dossier> --intent "<ce que tu vas faire>"`. Code 4 : quelqu'un
+  y travaille déjà, choisis autre chose.
+- Après une étape cohérente : `fil ship -m "<quoi>" --intent "<pourquoi>" --verify "<tests>"`
+  (commit puis land en une commande ; `fil commit` et `fil land` séparément si tu préfères).
+  Code 3 : les tests échouent sur le code fusionné ; lis la sortie et corrige.
+- Si `land` sort avec le code 2 : ouvre les fichiers marqués `C` dans `fil status`. Entre
+  <<<<<<< yours et ||||||| base, ta version ; entre ||||||| base et =======, l'ancêtre commun ;
+  entre ======= et >>>>>>> trunk, ce qui a été intégré entre-temps. Garde l'intention des deux
+  côtés, enlève tous les marqueurs (le conflit reste ouvert sinon), puis commit et land.
+- `fil status` finit par `behind N` quand le trunk a avancé, `ahead N` quand tu as des commits
+  pas encore intégrés : `fil land` dans les deux cas.
+- Pour récupérer le travail des autres : `fil land` (même sans commit).
+- Avant de modifier du code existant : `fil why <fichier> <ligne>` dit qui l'a écrit et pourquoi.
+  Donne toujours une intention à tes commits (`--intent`).
+- Erreur de manipulation : `fil undo` (encore une fois pour refaire).
+- Les identifiants font 12 caractères ; une ligne qui commence par `…` signale une sortie coupée
+  (`-n` ou `--full` pour la suite).
+- Pour lire un fichier hors de ta vue partielle : `fil cat @ <chemin>`.
+- N'écris jamais de secret dans un fichier : un fichier marqué `X` dans `fil status` n'est pas
+  enregistré, et `commit` sort avec le code 5. Lis les secrets depuis l'environnement.
+```
+
+## Lancer plusieurs agents
+
+```bash title="run-agents.sh"
+#!/bin/sh
+set -eu
+for a in alice bob carol; do
+  fil workspace add "$a" "work/$a"
+done
+for a in alice bob carol; do
+  ( cd "work/$a" && your-agent --task "tasks/$a.md" ) &
+done
+wait
+fil review --since 1h
+```
+
+Chaque agent a son dossier, et aucun ne peut bloquer les autres : les commits ne prennent aucun verrou, et `land` réessaie tout seul quand un autre agent est passé avant.
+
+## Bonnes pratiques
+
+- **Landez souvent.** De petits changements fusionnent mieux que de gros.
+- **Workspaces partiels** sur un gros dépôt : `--sparse src/module`. L'agent lit le reste avec `fil cat @`.
+- **Un trunk par dépôt**, et `land --with` pour un changement qui en touche plusieurs.
+- **Un `.filignore`** avec `target`, `node_modules`, `.env`… : chaque commande relit le workspace entier.
+- **Suivez en direct** avec `fil serve` (onglets Agents et Activité), et faites la revue avec `fil review`.

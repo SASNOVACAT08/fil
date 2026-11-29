@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fil</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' role='img' aria-label='fil'%3E%3Cdefs%3E%3ClinearGradient id='fil-g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%238D97EC'/%3E%3Cstop offset='1' stop-color='%235560C4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M32 0C56 0 64 8 64 32S56 64 32 64 0 56 0 32 8 0 32 0Z' fill='url(%23fil-g)'/%3E%3Cpath d='M5 46C17.65 46 28 40 28 30.32C28 22.48 24 18 21 18C18 18 14 22.48 14 30.32C14 40 22.1 46 32 46C41.9 46 50 40 50 30.32C50 22.48 46 18 43 18C40 18 36 22.48 36 30.32C36 40 46.35 46 59 46' fill='none' stroke='%23FFFFFF' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #ffffff; --bg-subtle: #f6f8fa; --bg-inset: #eff2f5; --fg: #1f2328; --fg-muted: #59636e;
+  --border: #d1d9e0; --border-muted: #e5e9ed; --accent: #0969da; --accent-bg: #ddf4ff;
+  --header-bg: #1f2328; --header-fg: #f0f6fc;
+  --green: #1a7f37; --green-bg: #dafbe1; --red: #cf222e; --red-bg: #ffebe9;
+  --amber: #9a6700; --amber-bg: #fff8c5; --purple: #8250df; --purple-bg: #fbefff;
+  --add-bg: #e6ffec; --add-num: #ccffd8; --del-bg: #ffebe9; --del-num: #ffd7d5; --hunk-bg: #ddf4ff;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --radius: 6px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117; --bg-subtle: #151b23; --bg-inset: #010409; --fg: #f0f6fc; --fg-muted: #9198a1;
+    --border: #3d444d; --border-muted: #2a313c; --accent: #4493f8; --accent-bg: #121d2f;
+    --header-bg: #010409; --header-fg: #f0f6fc;
+    --green: #3fb950; --green-bg: #12261e; --red: #f85149; --red-bg: #25171c;
+    --amber: #d29922; --amber-bg: #272115; --purple: #ab7df8; --purple-bg: #211b31;
+    --add-bg: #12261e; --add-num: #1b4721; --del-bg: #25171c; --del-num: #542426; --hunk-bg: #121d2f;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, pre, .mono { font-family: var(--mono); font-size: 12px; }
+header.top { background: var(--header-bg); color: var(--header-fg); padding: 12px 24px; display: flex; align-items: center; gap: 16px; }
+header.top .logo { font: 700 20px var(--mono); letter-spacing: -0.5px; color: var(--header-fg); display: flex; align-items: center; gap: 8px; }
+header.top .logo svg { width: 26px; height: 26px; }
+header.top .repo { font-size: 16px; opacity: .9; }
+header.top .repo b { font-weight: 600; }
+header.top .live { margin-left: auto; font-size: 12px; opacity: .75; display: flex; align-items: center; gap: 6px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); display: inline-block; }
+.dot.off { background: var(--fg-muted); }
+nav.tabs { border-bottom: 1px solid var(--border); padding: 0 24px; display: flex; gap: 4px; overflow-x: auto; background: var(--bg); }
+nav.tabs a { color: var(--fg); padding: 12px 12px 10px; border-bottom: 2px solid transparent; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+nav.tabs a:hover { text-decoration: none; background: var(--bg-subtle); border-radius: var(--radius) var(--radius) 0 0; }
+nav.tabs a.on { border-bottom-color: #fd8c73; font-weight: 600; }
+.count { background: var(--bg-inset); border-radius: 2em; padding: 0 7px; font-size: 12px; font-weight: 500; }
+main { max-width: 1280px; margin: 0 auto; padding: 24px; }
+.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.grow { flex: 1; min-width: 0; }
+.muted { color: var(--fg-muted); }
+.box { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); overflow: hidden; }
+.box + .box { margin-top: 16px; }
+.box-head { background: var(--bg-subtle); border-bottom: 1px solid var(--border); padding: 10px 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.list > * { padding: 8px 16px; border-top: 1px solid var(--border-muted); display: flex; align-items: center; gap: 10px; }
+.list > *:first-child { border-top: 0; }
+.list > a:hover, .list > .hover:hover { background: var(--bg-subtle); text-decoration: none; }
+.btn { border: 1px solid var(--border); background: var(--bg-subtle); color: var(--fg); border-radius: var(--radius); padding: 4px 12px; font: inherit; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.btn:hover { background: var(--bg-inset); text-decoration: none; }
+.btn.on { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+select.btn { padding-right: 8px; }
+.badge { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 2em; padding: 0 8px; font-size: 12px; font-weight: 500; line-height: 20px; white-space: nowrap; color: var(--fg-muted); }
+.badge.green { color: var(--green); border-color: currentColor; background: var(--green-bg); }
+.badge.red { color: var(--red); border-color: currentColor; background: var(--red-bg); }
+.badge.amber { color: var(--amber); border-color: currentColor; background: var(--amber-bg); }
+.badge.purple { color: var(--purple); border-color: currentColor; background: var(--purple-bg); }
+.badge.blue { color: var(--accent); border-color: currentColor; background: var(--accent-bg); }
+.avatar { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 10px; font-weight: 700; flex: none; text-transform: uppercase; }
+.avatar.lg { width: 32px; height: 32px; font-size: 13px; }
+.sha { font-family: var(--mono); font-size: 12px; color: var(--fg-muted); background: var(--bg-subtle); border: 1px solid var(--border-muted); border-radius: var(--radius); padding: 1px 6px; }
+.crumbs { font-size: 16px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.crumbs b { font-weight: 600; }
+.icon { width: 16px; height: 16px; flex: none; fill: var(--fg-muted); }
+.icon.dir { fill: #54aeff; }
+table.code { border-collapse: collapse; width: 100%; font-family: var(--mono); font-size: 12px; line-height: 20px; }
+table.code td { padding: 0 10px; vertical-align: top; }
+table.code td.n { width: 1%; min-width: 50px; text-align: right; color: var(--fg-muted); user-select: none; white-space: nowrap; }
+table.code td.t { white-space: pre-wrap; word-break: break-all; }
+tr.add td { background: var(--add-bg); } tr.add td.n { background: var(--add-num); }
+tr.del td { background: var(--del-bg); } tr.del td.n { background: var(--del-num); }
+tr.hunk td { background: var(--hunk-bg); color: var(--fg-muted); padding: 4px 10px; }
+tr.note td { color: var(--fg-muted); font-style: italic; padding: 4px 10px; }
+.bar { display: inline-flex; gap: 1px; margin-left: 4px; }
+.bar i { width: 8px; height: 8px; background: var(--bg-inset); display: inline-block; }
+.bar i.a { background: var(--green); } .bar i.d { background: var(--red); }
+.plus { color: var(--green); font-weight: 600; } .minus { color: var(--red); font-weight: 600; }
+details.file > summary { list-style: none; cursor: pointer; }
+details.file > summary::-webkit-details-marker { display: none; }
+h1 { font-size: 24px; font-weight: 400; margin: 0 0 8px; word-break: break-word; }
+h2 { font-size: 16px; margin: 0; }
+pre.body { white-space: pre-wrap; margin: 12px 0 0; padding: 12px 16px; background: var(--bg-subtle); border-radius: var(--radius); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
+.card { border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 10px; background: var(--bg); }
+.card.conflict { border-color: var(--red); box-shadow: inset 3px 0 0 var(--red); }
+.card.editing { box-shadow: inset 3px 0 0 var(--amber); }
+.stats { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+.stat { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; min-width: 150px; }
+.stat b { display: block; font-size: 24px; font-weight: 600; }
+.timeline { position: relative; margin-left: 16px; border-left: 2px solid var(--border-muted); padding-left: 24px; }
+.ev { position: relative; padding: 6px 0 14px; }
+.ev .pin { position: absolute; left: -37px; top: 6px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; border: 2px solid var(--bg); }
+.risk { border-left: 4px solid var(--border); }
+.risk.high { border-left-color: var(--red); } .risk.medium { border-left-color: var(--amber); } .risk.low { border-left-color: var(--green); }
+.empty { padding: 40px; text-align: center; color: var(--fg-muted); }
+.err { border: 1px solid var(--red); background: var(--red-bg); color: var(--red); padding: 12px 16px; border-radius: var(--radius); }
+.prov { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: 13px; }
+.prov dt { color: var(--fg-muted); } .prov dd { margin: 0; font-family: var(--mono); font-size: 12px; word-break: break-all; }
+.readme pre { margin: 0; padding: 16px; white-space: pre-wrap; font-size: 13px; }
+@media (max-width: 700px) { main { padding: 16px; } header.top, nav.tabs { padding-left: 16px; padding-right: 16px; } .hide-sm { display: none; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="#/code">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="fil-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8D97EC"/><stop offset="1" stop-color="#5560C4"/></linearGradient></defs><path d="M32 0C56 0 64 8 64 32S56 64 32 64 0 56 0 32 8 0 32 0Z" fill="url(#fil-g)"/><path d="M5 46C17.65 46 28 40 28 30.32C28 22.48 24 18 21 18C18 18 14 22.48 14 30.32C14 40 22.1 46 32 46C41.9 46 50 40 50 30.32C50 22.48 46 18 43 18C40 18 36 22.48 36 30.32C36 40 46.35 46 59 46" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/></svg>
+    fil
+  </a>
+  <span class="repo" id="repo"></span>
+  <span class="live"><span class="dot" id="livedot"></span><span id="livetxt">live</span></span>
+</header>
+<nav class="tabs" id="tabs"></nav>
+<main id="app"></main>
+<script>
+"use strict";
+// ---------- tiny DOM helpers (data is always inserted as text, never as HTML) ----------
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
+  return el;
+}
+const svgNS = "http://www.w3.org/2000/svg";
+function icon(kind) {
+  const s = document.createElementNS(svgNS, "svg"); s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("class", "icon " + (kind === "dir" ? "dir" : ""));
+  const p = document.createElementNS(svgNS, "path");
+  p.setAttribute("d", kind === "dir"
+    ? "M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.22.78 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1H1.75Z"
+    : "M2 1.75C2 .78 2.78 0 3.75 0h6.59c.46 0 .9.18 1.23.51l2.92 2.92c.33.33.51.77.51 1.23v9.59A1.75 1.75 0 0 1 13.25 16h-9.5A1.75 1.75 0 0 1 2 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v12.5c0 .14.11.25.25.25h9.5a.25.25 0 0 0 .25-.25V6h-2.75A1.75 1.75 0 0 1 9 4.25V1.5Zm6.75.06V4.25c0 .14.11.25.25.25h2.69Z");
+  s.append(p); return s;
+}
+async function api(path, params = {}) {
+  const u = new URL("/api/" + path, location.origin);
+  for (const [k, v] of Object.entries(params)) if (v != null) u.searchParams.set(k, v);
+  const r = await fetch(u);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const short = id => (id || "").slice(0, 7);
+const title = msg => (msg || "").split("\n")[0] || "(no message)";
+function ago(t) {
+  const s = Math.max(0, Date.now() / 1000 - t);
+  if (s < 60) return "just now";
+  for (const [n, u] of [[31536000, "year"], [2592000, "month"], [86400, "day"], [3600, "hour"], [60, "minute"]])
+    if (s >= n) { const k = Math.floor(s / n); return `${k} ${u}${k > 1 ? "s" : ""} ago`; }
+}
+const dateOf = t => new Date(t * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+function hue(name) { let x = 0; for (const c of name || "?") x = (x * 31 + c.charCodeAt(0)) >>> 0; return x % 360; }
+function avatar(name, lg) {
+  const initials = (name || "?").replace(/<.*>/, "").trim().split(/[\s._-]+/).map(w => w[0]).join("").slice(0, 2) || "?";
+  return h("span", { class: "avatar" + (lg ? " lg" : ""), style: `background:hsl(${hue(name)} 55% 45%)`, title: name }, initials);
+}
+const who = a => (a || "").replace(/\s*<.*>/, "");
+const enc = p => p.split("/").map(encodeURIComponent).join("/");
+const dec = p => p.split("/").map(decodeURIComponent).join("/");
+
+// ---------- state, routing ----------
+let info = { name: "", trunks: {} };
+let agentsCount = 0;
+const TABS = [["code", "Code"], ["changesets", "Changesets"], ["agents", "Agents"], ["activity", "Activity"], ["review", "Review"]];
+const LIVE = new Set(["agents", "activity"]); // pages that refresh themselves
+let currentTrunk = "main";
+
+function route() {
+  const parts = location.hash.replace(/^#\/?/, "").split("/");
+  return { page: parts[0] || "code", args: parts.slice(1) };
+}
+function renderTabs(page) {
+  const tabs = document.getElementById("tabs");
+  tabs.replaceChildren(...TABS.map(([k, label]) => {
+    const href = k === "code" || k === "changesets" ? `#/${k}/${encodeURIComponent(currentTrunk)}` : `#/${k}`;
+    const on = page === k || (k === "changesets" && page === "c") || (k === "code" && page === "blob");
+    return h("a", { href, class: on ? "on" : null }, label, k === "agents" && agentsCount ? h("span", { class: "count" }, agentsCount) : null);
+  }));
+}
+async function render(quiet) {
+  const { page, args } = route();
+  renderTabs(page);
+  const app = document.getElementById("app");
+  const pages = { code: pageCode, blob: pageBlob, changesets: pageChangesets, c: pageChangeset, agents: pageAgents, activity: pageActivity, review: pageReview };
+  const fn = pages[page] || pageCode;
+  if (!quiet) app.replaceChildren(h("div", { class: "empty" }, "Loading…"));
+  try {
+    const view = await fn(args);
+    if (route().page === page) app.replaceChildren(view);
+    setLive(true);
+  } catch (e) {
+    if (!quiet) app.replaceChildren(h("div", { class: "err" }, String(e.message || e)));
+    setLive(false);
+  }
+}
+function setLive(ok) {
+  document.getElementById("livedot").className = "dot" + (ok ? "" : " off");
+  document.getElementById("livetxt").textContent = ok ? "live" : "offline";
+}
+
+function trunkPicker(rev, to) {
+  const names = Object.keys(info.trunks);
+  if (!names.includes(rev)) names.unshift(rev);
+  return h("select", { class: "btn", "aria-label": "Trunk", onchange: e => { location.hash = to(e.target.value); } },
+    names.map(n => h("option", { value: n, selected: n === rev }, (info.trunks[n] ? "⑂ " : "") + (n.length > 20 ? short(n) : n))));
+}
+function crumbs(rev, path, last) {
+  const segs = path ? path.split("/") : [];
+  const out = [h("a", { href: `#/code/${encodeURIComponent(rev)}` }, h("b", {}, info.name || "repo"))];
+  segs.forEach((s, i) => {
+    out.push(h("span", { class: "muted" }, "/"));
+    const p = segs.slice(0, i + 1).join("/");
+    out.push(i === segs.length - 1 && last ? h("b", {}, s) : h("a", { href: `#/code/${encodeURIComponent(rev)}/${enc(p)}` }, s));
+  });
+  return h("div", { class: "crumbs" }, out);
+}
+function csLine(c) {
+  return h("div", { class: "box-head" },
+    avatar(c.author), h("b", {}, who(c.author)),
+    h("a", { href: `#/c/${c.id}`, class: "grow", style: "color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, title(c.message)),
+    h("a", { href: `#/c/${c.id}`, class: "sha" }, short(c.id)), h("span", { class: "muted hide-sm" }, ago(c.time)));
+}
+
+// ---------- Code ----------
+async function pageCode(args) {
+  const rev = decodeURIComponent(args[0] || currentTrunk);
+  if (info.trunks[rev]) currentTrunk = rev;
+  const path = dec(args.slice(1).join("/"));
+  const [tree, log] = await Promise.all([api("tree", { rev, path }), api("log", { rev, n: 1 })]);
+  const head = log.changesets[0];
+  const list = h("div", { class: "list" },
+    path ? h("a", { href: `#/code/${encodeURIComponent(rev)}/${enc(path.split("/").slice(0, -1).join("/"))}` }, h("span", { class: "muted" }, "..")) : null,
+    tree.entries.map(e => h("a", { href: e.type === "dir" ? `#/code/${encodeURIComponent(rev)}/${enc(e.path)}` : `#/blob/${encodeURIComponent(rev)}/${enc(e.path)}` },
+      icon(e.type), h("span", { class: "grow", style: "color:var(--fg)" }, e.name),
+      e.type === "dir" ? h("span", { class: "muted" }, `${e.files} file${e.files > 1 ? "s" : ""}`) : e.type !== "file" ? h("span", { class: "badge" }, e.type) : null)));
+  const total = tree.entries.length ? null : h("div", { class: "empty" }, "Empty directory");
+  const box = h("div", { class: "box" }, head ? csLine(head) : null, list, total);
+  const view = h("div", {},
+    h("div", { class: "row", style: "margin-bottom:16px" }, trunkPicker(rev, r => `#/code/${encodeURIComponent(r)}`), crumbs(rev, path, true),
+      h("span", { class: "grow" }), h("a", { class: "btn", href: `#/changesets/${encodeURIComponent(rev)}` }, "History")),
+    box);
+  const readme = tree.entries.find(e => e.type !== "dir" && /^readme(\.(md|txt|rst))?$/i.test(e.name));
+  if (readme) {
+    const b = await api("blob", { rev, path: readme.path });
+    if (!b.binary) view.append(h("div", { class: "box readme" }, h("div", { class: "box-head" }, h("b", {}, readme.name)), h("pre", {}, b.text)));
+  }
+  return view;
+}
+
+async function pageBlob(args) {
+  const rev = decodeURIComponent(args[0] || currentTrunk);
+  const path = dec(args.slice(1).join("/"));
+  const b = await api("blob", { rev, path });
+  const lines = b.binary ? [] : b.text.replace(/\n$/, "").split("\n");
+  const body = b.binary
+    ? h("div", { class: "empty" }, b.size > 1048576 && !b.text ? "File too large or binary to display." : "Binary file not shown.")
+    : h("table", { class: "code" }, lines.map((l, i) => h("tr", { id: `L${i + 1}` },
+        h("td", { class: "n", style: "cursor:pointer", title: "Why is this line here?", onclick: () => explain(i + 1) }, i + 1), h("td", { class: "t" }, l))));
+  const whyBox = h("div", {});
+  async function explain(line) {
+    whyBox.replaceChildren(h("div", { class: "box", style: "margin-bottom:16px" }, h("div", { class: "empty", style: "padding:12px" }, "Looking back through history…")));
+    try {
+      const w = await api("why", { rev, path, line });
+      whyBox.replaceChildren(h("div", { class: "box", style: "margin-bottom:16px;border-left:4px solid var(--purple)" },
+        h("div", { class: "box-head" }, h("b", {}, `Line ${line}`), h("span", { class: "muted" }, "was written by"), avatar(w.author), h("b", {}, who(w.author)),
+          h("a", { href: `#/c/${w.id}`, class: "grow", style: "color:var(--fg)" }, w.title || "(no message)"), h("span", { class: "muted" }, ago(w.time)),
+          h("button", { class: "btn", onclick: () => whyBox.replaceChildren() }, "×")),
+        h("div", { style: "padding:12px 16px" },
+          w.intent ? h("div", {}, h("span", { class: "muted" }, "Intent: "), w.intent) : h("div", { class: "muted" }, "No intent recorded."),
+          (w.excerpt || []).length ? h("pre", { class: "body" }, w.excerpt.join("\n")) : null)));
+    } catch (e) { whyBox.replaceChildren(h("div", { class: "err", style: "margin-bottom:16px" }, String(e.message))); }
+  }
+  return h("div", {},
+    h("div", { class: "row", style: "margin-bottom:16px" }, trunkPicker(rev, r => `#/blob/${encodeURIComponent(r)}/${enc(path)}`), crumbs(rev, path, true)),
+    whyBox,
+    h("div", { class: "box" },
+      h("div", { class: "box-head" }, h("span", { class: "badge" }, b.kind), h("span", { class: "muted" }, b.binary ? `${b.size} bytes` : `${lines.length} lines · ${b.size} bytes`),
+        h("span", { class: "grow" }), h("span", { class: "sha", title: "BLAKE3 content hash" }, short(b.blob))),
+      body));
+}
+
+// ---------- Changesets ----------
+function provBadges(c) {
+  const p = c.provenance || {};
+  return [
+    p.workspace ? h("span", { class: "badge blue", title: "landed from workspace" }, "agent " + p.workspace) : null,
+    p["git.commit"] ? h("span", { class: "badge", title: "imported from git " + p["git.commit"] }, "git " + short(p["git.commit"])) : null,
+    p.conflicts ? h("span", { class: "badge amber", title: "resolved conflicts in " + p.conflicts }, "resolved conflict") : null,
+    p["verify.cmd"] ? h("span", { class: "badge green", title: `verified with: ${p["verify.cmd"]} (${p["verify.ms"]} ms)` }, "✓ verified") : null,
+  ];
+}
+async function pageChangesets(args) {
+  const rev = decodeURIComponent(args[0] || currentTrunk);
+  if (info.trunks[rev]) currentTrunk = rev;
+  const n = 30;
+  const wrap = h("div", {});
+  const head = h("div", { class: "row", style: "margin-bottom:16px" }, trunkPicker(rev, r => `#/changesets/${encodeURIComponent(r)}`), h("h2", {}, "Changesets"));
+  wrap.append(head);
+  let skip = 0, lastDay = null, box = null;
+  async function more(btn) {
+    const r = await api("log", { rev, n, skip });
+    skip += r.changesets.length;
+    for (const c of r.changesets) {
+      const day = dateOf(c.time);
+      if (day !== lastDay) {
+        lastDay = day;
+        wrap.insertBefore(h("div", { class: "muted", style: "margin:16px 0 8px;font-weight:500" }, "Changesets on " + day), btn);
+        box = h("div", { class: "box list" });
+        wrap.insertBefore(box, btn);
+      }
+      box.append(h("div", { class: "hover" },
+        avatar(c.author, true),
+        h("div", { class: "grow" },
+          h("div", {}, h("a", { href: `#/c/${c.id}`, style: "color:var(--fg);font-weight:600" }, title(c.message))),
+          h("div", { class: "row muted", style: "gap:6px;font-size:12px" }, h("b", {}, who(c.author)), h("span", {}, "·"), ago(c.time), h("span", {}, "·"), `${c.files} file${c.files === 1 ? "" : "s"}`, provBadges(c))),
+        h("a", { href: `#/c/${c.id}`, class: "sha" }, short(c.id)),
+        h("a", { href: `#/code/${c.id}`, class: "btn hide-sm", title: "Browse files at this changeset" }, "<>")));
+    }
+    btn.hidden = !r.more;
+  }
+  const btn = h("button", { class: "btn", style: "margin-top:16px", onclick: e => more(e.target) }, "Load more");
+  wrap.append(btn);
+  await more(btn);
+  if (!skip) wrap.append(h("div", { class: "empty" }, "No changesets yet."));
+  return wrap;
+}
+
+function diffTable(patch) {
+  const rows = [];
+  let o = 0, n = 0, header = true, count = 0;
+  for (const line of patch.split("\n")) {
+    if (count++ > 4000) { rows.push(h("tr", { class: "note" }, h("td", { colspan: 3 }, "… diff truncated in the browser"))); break; }
+    if (line.startsWith("diff ")) { header = true; continue; }
+    if (line.startsWith("@@")) {
+      header = false;
+      const m = /@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line);
+      if (m) { o = +m[1]; n = +m[2]; }
+      rows.push(h("tr", { class: "hunk" }, h("td", { colspan: 3 }, line)));
+      continue;
+    }
+    if (header) {
+      if (line.startsWith("kind ") || line.startsWith("Binary")) rows.push(h("tr", { class: "note" }, h("td", { colspan: 3 }, line)));
+      continue;
+    }
+    if (line === "") continue;
+    if (line.startsWith("\\")) { rows.push(h("tr", { class: "note" }, h("td", { colspan: 3 }, line.slice(2)))); continue; }
+    const t = line[0], text = line.slice(1);
+    if (t === "+") rows.push(h("tr", { class: "add" }, h("td", { class: "n" }), h("td", { class: "n" }, n++), h("td", { class: "t" }, "+ " + text)));
+    else if (t === "-") rows.push(h("tr", { class: "del" }, h("td", { class: "n" }, o++), h("td", { class: "n" }), h("td", { class: "t" }, "- " + text)));
+    else rows.push(h("tr", {}, h("td", { class: "n" }, o++), h("td", { class: "n" }, n++), h("td", { class: "t" }, "  " + text)));
+  }
+  return rows.length ? h("table", { class: "code" }, rows) : h("div", { class: "empty", style: "padding:16px" }, "No content change.");
+}
+function bar(a, d) {
+  const total = (a || 0) + (d || 0);
+  const k = total ? Math.round(5 * (a || 0) / total) : 0;
+  return h("span", { class: "bar" }, [0, 1, 2, 3, 4].map(i => h("i", { class: !total ? "" : i < k ? "a" : "d" })));
+}
+const STATUS = { A: ["added", "green"], M: ["modified", "amber"], D: ["deleted", "red"], T: ["type changed", "purple"] };
+
+async function pageChangeset(args) {
+  const c = await api("changeset", { rev: args[0] });
+  const lines = (c.message || "").trim().split("\n");
+  const add = c.files.reduce((s, f) => s + (f.added || 0), 0), del = c.files.reduce((s, f) => s + (f.removed || 0), 0);
+  const prov = Object.entries(c.provenance || {});
+  const big = add + del > 3000;
+  return h("div", {},
+    h("h1", {}, lines[0] || "(no message)"),
+    lines.length > 1 ? h("pre", { class: "body" }, lines.slice(1).join("\n").trim()) : null,
+    h("div", { class: "row", style: "margin:16px 0" },
+      avatar(c.author, true), h("b", {}, who(c.author)), h("span", { class: "muted" }, "· " + ago(c.time) + " · " + new Date(c.time * 1000).toLocaleString()),
+      h("span", { class: "grow" }),
+      c.parents.length ? h("span", { class: "muted" }, c.parents.length > 1 ? "parents " : "parent ", c.parents.map(p => h("a", { href: `#/c/${p}`, class: "sha", style: "margin-left:4px" }, short(p)))) : h("span", { class: "badge" }, "root"),
+      h("span", { class: "sha", title: c.id }, short(c.id)),
+      h("a", { class: "btn", href: `#/code/${c.id}` }, "Browse files")),
+    c.conflicts.length ? h("div", { class: "err", style: "margin-bottom:16px" }, "Unresolved conflicts: " + c.conflicts.join(", ")) : null,
+    (c.provenance || {}).intent ? h("div", { class: "box", style: "margin-bottom:16px;border-left:4px solid var(--purple)" },
+      h("div", { style: "padding:12px 16px" }, h("div", { class: "muted", style: "font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em" }, "Intent"), c.provenance.intent)) : null,
+    (c.provenance || {}).trace ? (() => {
+      const pre = h("pre", { class: "body", style: "max-height:420px;overflow:auto;margin:0;border-radius:0" }, "Loading…");
+      return h("details", { class: "box", style: "margin-bottom:16px", ontoggle: e => { if (e.target.open && pre.dataset.done !== "1") api("trace", { rev: c.id }).then(t => { pre.textContent = t.text; pre.dataset.done = "1"; }).catch(err => { pre.textContent = String(err.message); }); } },
+        h("summary", { class: "box-head", style: "cursor:pointer" }, h("b", {}, "Agent trace"), h("span", { class: "muted" }, "the session transcript kept with this changeset")), pre);
+    })() : null,
+    prov.length ? h("div", { class: "box", style: "margin-bottom:16px" }, h("div", { class: "box-head" }, h("b", {}, "Provenance"), h("span", { class: "muted" }, "who or what produced this change")),
+      h("dl", { class: "prov", style: "margin:0;padding:12px 16px" }, prov.map(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]))) : null,
+    h("div", { class: "row", style: "margin-bottom:12px" },
+      h("b", {}, `${c.files.length} file${c.files.length === 1 ? "" : "s"} changed`),
+      h("span", { class: "plus" }, "+" + add), h("span", { class: "minus" }, "−" + del), bar(add, del)),
+    c.files.map(f => {
+      const [label, color] = STATUS[f.status] || [f.status, ""];
+      return h("details", { class: "box file", open: !big || f.added + f.removed < 400 },
+        h("summary", { class: "box-head" },
+          h("span", { class: "badge " + color }, label), h("span", { class: "mono grow", style: "font-size:13px;font-weight:600;word-break:break-all" }, f.path),
+          f.binary ? h("span", { class: "badge" }, "binary") : [h("span", { class: "plus" }, "+" + f.added), h("span", { class: "minus" }, "−" + f.removed), bar(f.added, f.removed)],
+          f.new ? h("a", { href: `#/blob/${c.id}/${enc(f.path)}`, class: "btn", onclick: e => e.stopPropagation() }, "View") : null),
+        diffTable(f.patch), f.truncated ? h("div", { class: "empty", style: "padding:12px" }, "Patch truncated by the server.") : null);
+    }));
+}
+
+// ---------- Agents ----------
+async function pageAgents() {
+  const ws = await api("workspaces");
+  agentsCount = ws.length;
+  renderTabs("agents");
+  const conflicted = ws.filter(w => w.status && w.status.conflicts.length).length;
+  const editing = ws.filter(w => w.status && !w.status.conflicts.length && w.status.changes.length).length;
+  const cards = ws.sort((a, b) => ((b.last && b.last.time) || 0) - ((a.last && a.last.time) || 0)).map(w => {
+    const st = w.status;
+    const state = !st ? ["missing", "red", "directory not found"] : (st.blocked || []).length ? ["secret", "red", `${st.blocked.length} file${st.blocked.length > 1 ? "s" : ""} quarantined`]
+      : st.conflicts.length ? ["conflict", "red", `${st.conflicts.length} unresolved`]
+      : st.changes.length ? ["editing", "amber", `${st.changes.length} file${st.changes.length > 1 ? "s" : ""} changed`] : ["idle", "green", "clean"];
+    return h("div", { class: "card " + (state[0] === "conflict" || state[0] === "secret" ? "conflict" : state[0] === "editing" ? "editing" : "") },
+      h("div", { class: "row" }, avatar(w.name, true),
+        h("div", { class: "grow" }, h("div", {}, h("b", { style: "font-size:15px" }, w.name)), h("div", { class: "muted mono", style: "overflow:hidden;text-overflow:ellipsis;white-space:nowrap", title: w.path }, w.path)),
+        h("span", { class: "badge " + state[1] }, state[0])),
+      h("div", { class: "row", style: "gap:6px" },
+        w.trunk ? h("span", { class: "badge blue" }, "⑂ " + w.trunk) : null,
+        w.sparse && w.sparse.length ? h("span", { class: "badge purple", title: w.sparse.join("\n") }, `sparse · ${w.sparse.length} path${w.sparse.length > 1 ? "s" : ""}`) : null,
+        h("span", { class: "muted" }, state[2])),
+      st && (st.blocked || []).length ? h("div", { class: "list box", style: "border-color:var(--red)" }, st.blocked.map(b => h("div", {},
+        h("span", { class: "badge red" }, "secret"), h("span", { class: "mono grow", style: "word-break:break-all" }, b.path),
+        h("span", { class: "muted", style: "font-size:12px" }, b.rule + (b.line ? " · line " + b.line : ""))))) : null,
+      (w.claims || []).length ? h("div", { class: "list box" }, w.claims.map(c => h("div", { title: c.intent },
+        h("span", { class: "badge purple" }, "claim"), h("span", { class: "mono grow", style: "word-break:break-all" }, c.path + "/"),
+        h("span", { class: "muted", style: "font-size:12px" }, `${Math.max(0, Math.round((c.until - Date.now() / 1000) / 60))} min left`)))) : null,
+      st && (st.conflicts.length || st.changes.length) ? h("div", { class: "box list" },
+        st.conflicts.map(p => h("div", {}, h("span", { class: "badge red" }, "C"), h("span", { class: "mono" }, p))),
+        st.changes.filter(c => !st.conflicts.includes(c.path)).slice(0, 8).map(c => h("div", {}, h("span", { class: "badge " + (STATUS[c.status] || [, ""])[1] }, c.status), h("span", { class: "mono", style: "word-break:break-all" }, c.path))),
+        st.changes.length > 8 ? h("div", { class: "muted" }, `+ ${st.changes.length - 8} more`) : null) : null,
+      h("div", { class: "row muted", style: "font-size:12px" },
+        w.last ? [h("span", {}, "last: ", h("b", {}, w.last.op)), h("span", {}, "·"), ago(w.last.time)] : "no activity", h("span", { class: "grow" }),
+        `${w.ops} ops`, st ? h("a", { href: `#/c/${st.wc}`, class: "sha", title: "working copy changeset" }, "@ " + short(st.wc)) : null));
+  });
+  return h("div", {},
+    h("div", { class: "stats" },
+      h("div", { class: "stat" }, h("b", {}, ws.length), "agents"),
+      h("div", { class: "stat" }, h("b", { style: "color:var(--amber)" }, editing), "editing"),
+      h("div", { class: "stat" }, h("b", { style: "color:var(--red)" }, conflicted), "in conflict"),
+      h("div", { class: "stat" }, h("b", { style: "color:var(--green)" }, ws.length - editing - conflicted), "idle")),
+    cards.length ? h("div", { class: "grid" }, cards) : h("div", { class: "empty" }, "No workspaces yet. Create one with ", h("code", {}, "fil workspace add <name> <dir>")));
+}
+
+// ---------- Activity ----------
+const OPS = { land: ["L", "green"], commit: ["C", "blue"], "land (conflict)": ["!", "red"], resolve: ["R", "amber"], "workspace add": ["+", ""], snapshot: ["S", ""] };
+let showSnapshots = false;
+async function pageActivity() {
+  const ops = await api("oplog", { n: 150, snapshots: showSnapshots ? 1 : null });
+  const toggle = h("label", { class: "row muted", style: "gap:6px;cursor:pointer" },
+    h("input", { type: "checkbox", checked: showSnapshots, onchange: e => { showSnapshots = e.target.checked; render(); } }), "show snapshots");
+  const items = ops.map(o => {
+    const [ch, color] = o.op.startsWith("undo") ? ["↶", "purple"] : OPS[o.op] || ["•", ""];
+    const verb = { land: "landed", commit: "committed", "land (conflict)": "hit a conflict while landing", resolve: "resolved a conflict", "workspace add": "joined", snapshot: "edited files" }[o.op] || o.op;
+    return h("div", { class: "ev" },
+      h("span", { class: "pin", style: `background:var(--${color ? color + "-bg" : "bg-inset"});color:var(--${color || "fg-muted"})` }, ch),
+      h("div", { class: "row", style: "gap:6px" }, avatar(o.workspace), h("b", {}, o.workspace), h("span", {}, verb),
+        (o.refs || []).map(r => h("span", { class: "badge blue" }, `⑂ ${r.name} ${short(r.from) || "∅"} → ${short(r.to)}`)),
+        h("span", { class: "grow" }), h("span", { class: "muted" }, ago(o.time)), h("span", { class: "muted mono" }, "#" + o.id)),
+      h("div", { class: "muted", style: "font-size:12px;margin-left:26px" }, "working copy ",
+        o.before ? h("a", { href: `#/c/${o.before}`, class: "mono" }, short(o.before)) : "∅", " → ", h("a", { href: `#/c/${o.after}`, class: "mono" }, short(o.after))));
+  });
+  return h("div", {},
+    h("div", { class: "row", style: "margin-bottom:16px" }, h("h2", { class: "grow" }, "Activity"), toggle),
+    items.length ? h("div", { class: "timeline" }, items) : h("div", { class: "empty" }, "Nothing happened yet."));
+}
+
+// ---------- Review ----------
+let reviewSince = "7d";
+async function pageReview() {
+  const r = await api("review", { since: reviewSince, trunk: currentTrunk });
+  const by = { high: 0, medium: 0, low: 0 };
+  r.changesets.forEach(c => by[c.risk]++);
+  const chips = ["24h", "7d", "30d", "all"].map(s => h("button", { class: "btn" + (s === reviewSince ? " on" : ""), onclick: () => { reviewSince = s; render(); } }, s));
+  return h("div", {},
+    h("div", { class: "row", style: "margin-bottom:16px" }, h("h2", {}, "Review"), h("span", { class: "muted" }, "on ⑂ " + r.trunk + " — riskiest first, with the reasons"), h("span", { class: "grow" }), chips),
+    h("div", { class: "stats" },
+      h("div", { class: "stat" }, h("b", { style: "color:var(--red)" }, by.high), "high risk"),
+      h("div", { class: "stat" }, h("b", { style: "color:var(--amber)" }, by.medium), "medium"),
+      h("div", { class: "stat" }, h("b", { style: "color:var(--green)" }, by.low), "low"),
+      h("div", { class: "stat grow" }, h("div", { class: "muted", style: "margin-bottom:4px" }, "by author"),
+        h("div", { class: "row", style: "gap:6px" }, Object.entries(r.by_author).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([a, n]) => h("span", { class: "row", style: "gap:4px" }, avatar(a), `${who(a)} ${n}`))))),
+    r.changesets.length ? h("div", { class: "box list" }, r.changesets.map(c => h("div", { class: "risk " + c.risk, style: "align-items:flex-start" },
+      h("span", { class: "badge " + { high: "red", medium: "amber", low: "green" }[c.risk], style: "margin-top:2px" }, c.risk),
+      h("div", { class: "grow" },
+        h("a", { href: `#/c/${c.id}`, style: "color:var(--fg);font-weight:600" }, c.title || "(no message)"),
+        c.intent ? h("div", { class: "muted", style: "font-style:italic" }, "Intent: " + c.intent) : null,
+        h("div", { class: "row muted", style: "gap:6px;font-size:12px" }, avatar(c.author), who(c.author), h("span", {}, "·"), ago(c.time), h("span", {}, "·"), `${c.files} files`,
+          h("span", { class: "plus" }, "+" + c.added), h("span", { class: "minus" }, "−" + c.removed)),
+        c.reasons.length ? h("ul", { style: "margin:6px 0 0;padding-left:18px" }, c.reasons.map(x => h("li", {}, x))) : null),
+      h("a", { href: `#/c/${c.id}`, class: "sha" }, short(c.id)))))
+      : h("div", { class: "empty" }, "Nothing landed in this period."));
+}
+
+// ---------- boot ----------
+async function boot() {
+  try {
+    info = await api("info");
+    document.getElementById("repo").replaceChildren(h("span", { class: "muted", style: "color:inherit;opacity:.7" }, "repo / "), h("b", {}, info.name));
+    document.title = `${info.name} · fil`;
+    if (!info.trunks.main && Object.keys(info.trunks).length) currentTrunk = Object.keys(info.trunks)[0];
+    api("workspaces").then(ws => { agentsCount = ws.length; renderTabs(route().page); }).catch(() => {});
+  } catch (e) { setLive(false); }
+  render();
+}
+window.addEventListener("hashchange", () => render());
+setInterval(() => {
+  if (document.visibilityState === "visible" && LIVE.has(route().page) && !document.querySelector("details:not([open])")) render(true);
+}, 3000);
+boot();
+</script>
+</body>
+</html>

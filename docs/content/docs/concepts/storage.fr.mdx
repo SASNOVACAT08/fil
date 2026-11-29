@@ -1,0 +1,108 @@
+---
+title: Stockage
+description: Le contenu du dossier .fil, les packs, et comment les gros fichiers sont dédupliqués.
+---
+
+## Organisation
+
+<Files>
+  <Folder name=".fil" defaultOpen>
+    <Folder name="objects">
+      <Folder name="9f">
+        <File name="2c4e…  (blob, changeset ou liste de blocs)" />
+      </Folder>
+    </Folder>
+    <Folder name="packs">
+      <File name="32df….pack" />
+    </Folder>
+    <Folder name="refs">
+      <File name="main" />
+      <File name="ws.alice" />
+    </Folder>
+    <Folder name="locks" />
+    <Folder name="txn" />
+    <Folder name="workspaces">
+      <File name="alice  (chemin du dossier)" />
+    </Folder>
+    <Folder name="tmp" />
+    <Folder name="cache">
+      <Folder name="trees" />
+      <Folder name="stat" />
+    </Folder>
+    <File name="wal" />
+    <File name="oplog" />
+  </Folder>
+</Files>
+
+| Élément | Rôle |
+| --- | --- |
+| `objects/` | Les objets récents, un fichier chacun, nommés par leur hash BLAKE3 et compressés avec zstd. Le hash est vérifié à chaque lecture : un objet corrompu est détecté. |
+| `packs/` | Les objets regroupés par [`fil repack`](#packs). |
+| `wal` | Le journal d'écriture : l'identifiant de chaque nouveau changeset, dans l'ordre. L'objet est toujours écrit avant sa ligne. |
+| `refs/` | Une ref par fichier, mise à jour par compare-and-swap. |
+| `locks/` | Les verrous courts, un par ref, pris le temps d'une lecture et d'un renommage. |
+| `txn/` | Les mises à jour de plusieurs refs en cours (voir [land multi-trunks](/fr/docs/concepts/land#plusieurs-trunks-dun-coup)). |
+| `workspaces/` | Le chemin du dossier de chaque workspace. |
+| `oplog` | Le [journal des opérations](/fr/docs/concepts/oplog). |
+| `tmp/` | Les fichiers temporaires : tout est écrit puis renommé, donc jamais lu à moitié écrit. |
+| `cache/` | Des [données calculées](#données-calculées) : on peut les supprimer à tout moment. |
+
+Écrire un objet ne prend aucun verrou : deux agents qui écrivent le même contenu produisent le même fichier.
+
+## Packs
+
+Un nouvel objet est un fichier à part : rien à verrouiller entre agents. Mais chaque fichier prend au moins un bloc de disque (4 Ko), et les versions successives d'un fichier sont compressées sans rien partager. `fil repack` les regroupe :
+
+```bash
+fil repack          # les objets encore séparés vont dans un nouveau pack
+fil repack --all    # fusionne aussi les packs existants
+```
+
+- Les objets sont rangés en **blocs d'environ 4 Mio**, les versions d'un même chemin côte à côte et de la plus ancienne à la plus récente, puis chaque bloc est compressé d'un seul tenant (zstd niveau 19).
+- Un pack n'est **jamais modifié**. Son index (hash → bloc et position) est à la fin du fichier ; s'il est abîmé, il est reconstruit à partir des blocs.
+- Rien n'est supprimé avant que le pack soit écrit sur disque et que chaque objet ait été relu et comparé à son hash. Un objet corrompu arrête le repack.
+- On peut lancer `repack` pendant que des agents travaillent.
+
+| Dépôt de test | Avant | Après `repack` | `.git` du même historique |
+| --- | --- | --- | --- |
+| Homebrew (54 000 commits), objets | 898 Mo | 48 Mo | 131 Mo (84 Mo en repack agressif) |
+| Synthétique (100 000 changesets), tout `.fil` | 871 Mo | 29 Mo | 49 Mo |
+
+Sur Homebrew (macOS, 12 cœurs), le premier `repack` prend environ 65 s, un `repack --all` environ 22 s, avec un pic de mémoire d'environ 750 Mo.
+
+<Callout type="warn">
+  Un `fil` plus ancien ne sait pas lire les packs. Après la mise à jour, redémarrez les processus déjà lancés (`fil mcp`, `fil serve`) avant de lancer `repack`.
+</Callout>
+
+## Données calculées
+
+Un changeset ne garde que ses changements. Pour que les commandes restent rapides quand l'historique et le workspace grossissent :
+
+- **Arbres en cache** (`cache/trees/`) : quand il faut rejouer plus de 128 changesets, l'arbre obtenu est gardé. Chaque cache porte une somme de contrôle ; s'il est abîmé, fil rejoue l'historique. Les 16 plus récents sont conservés.
+- **Recherche d'ancêtres** : `land`, `push` et `pull` descendent les deux historiques en même temps jusqu'à leur point de séparation. Le coût suit la distance à ce point, pas la longueur de l'historique.
+- **Métadonnées des fichiers** (`cache/stat/`) : un fichier dont la taille, les dates de modification et de changement, l'inode et les droits n'ont pas bougé n'est pas relu. Un fichier modifié depuis moins de 2 secondes est toujours relu. La vérification (`land --verify`) n'utilise pas ce cache.
+
+Mesure sur un dépôt de test (100 000 changesets, 20 000 fichiers, macOS) :
+
+| Commande | Avant | Après |
+| --- | --- | --- |
+| `status` | 9,0 s | 0,06 s |
+| `show main` | 9,2 s | 0,06 s |
+| `commit` | 13,1 s | 0,08 s |
+| `land` | 8,7 s | 0,06 s |
+| `why` (ligne écrite au premier commit) | 8,8 s | 4,2 s |
+
+La première commande après la suppression des caches prend environ 5 s, le temps de les reconstruire. Ces temps sont mesurés avec un fichier par objet ; après `repack`, le même `why` prend 0,5 s.
+
+## Découpage en blocs selon le contenu
+
+Un objet de **64 Kio ou plus** est découpé en blocs selon son contenu, avec un hash roulant de type gear comme dans FastCDC :
+
+- un point de coupe dépend uniquement des 64 derniers octets ;
+- les blocs font entre 4 et 64 Kio, environ 16 Kio en moyenne ;
+- l'objet stocké est une simple liste de blocs ;
+- le hash de l'objet reste celui du contenu complet, et un bloc ne peut pas pointer vers une autre liste.
+
+Résultat : modifier quelques octets d'un fichier de 1 Mio n'ajoute que quelques blocs, moins de 100 Kio d'après les tests. C'est utile pour les jeux de données, les poids de modèles et les gros fichiers générés, sans LFS.
+
+Les petits fichiers source (sous 64 Kio) ne sont pas découpés : c'est [`repack`](#packs) qui fait partager à leurs versions ce qu'elles ont en commun.

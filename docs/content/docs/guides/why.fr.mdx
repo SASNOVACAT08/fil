@@ -1,0 +1,54 @@
+---
+title: Le pourquoi
+description: Chaque ligne remonte à son changeset, à son intention et au transcript de l'agent qui l'a écrite.
+---
+
+Un diff dit *ce qui* a changé, jamais *pourquoi*. Quand du code est écrit par des agents, la vraie cause est l'intention et la conversation de l'agent ([lex-vcs](https://docs.rs/crate/lex-vcs/0.2.1/source/src/intent.rs), [psantosl](https://psantosl.github.io/posts/track-prompt-provenance-in-version-control)). fil garde les deux avec l'historique.
+
+## Enregistrer le pourquoi
+
+```bash
+fil commit -m "Rotate keys weekly" \
+  --intent "Limit exposure if a key leaks" \
+  --trace ~/.claude/projects/…/session.jsonl \
+  --meta model=claude-opus-5-5 --meta ticket=SEC-42
+```
+
+| Option | Devient | Remarque |
+| --- | --- | --- |
+| `--intent` | `provenance.intent` | Par défaut, les intentions des [claims](/fr/docs/guides/coordination) de l'agent qui couvrent les fichiers modifiés. |
+| `--trace <fichier>` | `provenance.trace` (l'empreinte du fichier stocké) | N'importe quel fichier : transcript JSONL, notes, log. Les gros fichiers sont découpés en blocs. |
+| `--meta clé=valeur` | `provenance.<clé>` | Les clés que fil pose lui-même (`workspace`, `intent`, `trace`, `conflicts`, `verify.*`…) sont refusées : impossible de simuler un badge « verified ». |
+
+<Callout type="warn" title="Les transcripts fuient des secrets">
+  L'intention et le transcript passent par le [pare-feu à secrets](/fr/docs/guides/secrets) : un transcript qui contient une clé est refusé (code 5) et rien n'est stocké. Expurgez-le, puis recommencez.
+</Callout>
+
+## Retrouver le pourquoi
+
+```text
+$ fil why crates/core/policy.rs 1
+changeset	3c5cb76f6d67
+author	erin
+time	2026-11-28T10:51:51Z
+title	Rotate keys weekly; drop old file
+intent	Limit exposure if a key leaks
+line	1
+provenance	model=claude-opus-5-5
+provenance	workspace=erin
+trace	fil trace 3c5cb76f6d67
+
+{"role":"assistant","tool":"write","file":"crates/core/policy.rs","text":"7-day rotation limits exposure if a key leaks"}
+```
+
+- `fil why <fichier> <ligne>` remonte l'historique ligne par ligne, en suivant la ligne quand elle se déplace, jusqu'au changeset qui l'a écrite. `line` donne son numéro dans ce changeset.
+- `fil why <fichier>` (sans ligne) donne le dernier changement du fichier.
+- L'**extrait** montre jusqu'à 8 lignes du transcript qui mentionnent le fichier (par chemin, sinon par nom). `fil trace <changeset>` affiche le transcript complet (coupé à 1 000 lignes sans `--full`).
+- Dans un workspace, `why` regarde `@` par défaut : une ligne pas encore committée est signalée comme telle (`committed: false`). `--rev main` regarde le trunk.
+- L'attribution suit les premiers parents, comme `fil log` : un merge importé de git est crédité de ce qu'il a apporté.
+
+## Partout
+
+- **Agents** : les outils MCP `why` et `trace`, et `intent` / `trace` / `meta` sur `commit`. Les instructions du serveur demandent à l'agent de consulter `why` avant de modifier du code existant.
+- **Interface web** : cliquez sur un numéro de ligne pour voir qui l'a écrite et pourquoi. La page d'un changeset affiche l'intention et le transcript.
+- **Revue** : `fil review` et l'onglet *Review* affichent l'intention de chaque changeset.

@@ -1,0 +1,38 @@
+---
+title: Importer un dépôt git
+description: Reprendre l'historique d'un dépôt git existant, et ce qui est vérifié.
+---
+
+```bash
+fil init
+fil import ~/code/mon-depot              # historique de HEAD → trunk main
+fil import ~/code/front --ref web        # un autre dépôt → trunk web
+```
+
+## Comment ça marche
+
+fil lance un seul `git log` (changements bruts, séparés par des octets nuls, par rapport au premier parent) et un seul `git cat-file --batch` pour le contenu. Il n'utilise pas de bibliothèque git : il faut simplement que `git` soit installé.
+
+- Chaque commit devient un changeset, avec `provenance["git.commit"]`.
+- Les merges sont importés avec tous leurs parents ; leurs changements sont calculés par rapport au premier parent.
+- Les modes sont conservés : fichier, exécutable, lien symbolique, sous-module.
+- **Réimporter ne coûte rien** : un contenu identique donne les mêmes identifiants, donc aucun objet ne s'ajoute. Le trunk avance par compare-and-swap.
+
+## Ce qui est vérifié
+
+Les tests importent un dépôt construit pour l'occasion (merge, binaire, nom unicode avec espace, lien symbolique devenu fichier, changement de droits, commit vide, renommage). Pour **chaque commit**, ils comparent les fichiers, les modes et le contenu avec `git ls-tree` et `git cat-file`.
+
+Sur ripgrep (2 381 commits) :
+- l'import prend 1,2 s ;
+- l'historique est identique à celui de git ;
+- au dernier commit, le contenu des 231 fichiers est identique ;
+- les fichiers modifiés sur 500 commits correspondent à git.
+
+Après un gros import, [`fil repack`](/fr/docs/concepts/storage#packs) réduit fortement la place occupée.
+
+## Limites
+
+- Seule l'histoire de `HEAD` est importée, pas les autres branches ni les tags.
+- Un clone partiel de git (shallow) est refusé, car il manque des parents.
+- Les chemins qui ne sont pas en UTF-8 sont refusés.
+- On ne peut pas encore exporter vers git, donc pas de push vers GitHub : c'est prévu dans la [feuille de route](/fr/docs/roadmap).

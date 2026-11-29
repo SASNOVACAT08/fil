@@ -1,0 +1,66 @@
+---
+title: Terminal prompt
+description: See in your prompt that you are in a fil repository, in which workspace, and whether there is something to do.
+---
+
+Like git's prompt, `shell/fil-prompt.sh` shows where you are and in what state:
+
+```text
+fil:alice→main ●3 ✖1 ⚠1 ↑1 ↓2
+```
+
+| Sign | Meaning | What to do |
+| --- | --- | --- |
+| `fil:alice→main` | workspace `alice`, which lands on `main` | — |
+| `fil:repo` | root of a repository, outside any workspace | `fil workspace add <name>` |
+| `●3` | modified files | `fil diff`, then `fil ship` |
+| `✖1` | conflicts to resolve | remove the markers, see [land](/docs/concepts/land) |
+| `⚠1` | files held back by the [secrets firewall](/docs/guides/secrets) | remove the secret |
+| `↑1` | committed changesets, not landed yet | `fil land` (or `fil ship`) |
+| `↓2` | changesets that arrived on the trunk since your base | `fil land` |
+| `?` | `fil status` failed here | run `fil status` to see the error |
+
+Outside a fil repository, nothing is shown.
+
+## Installation
+
+<Tabs items={['powerlevel10k', 'zsh', 'bash']}>
+<Tab value="powerlevel10k">
+
+In `~/.zshrc`:
+
+```bash
+source /path/to/fil/shell/fil-prompt.sh
+```
+
+Then, in `~/.p10k.zsh`, add `fil` to `POWERLEVEL9K_LEFT_PROMPT_ELEMENTS` (next to `vcs`). The segment is orange, and red when there is a conflict, a secret or an error.
+
+</Tab>
+<Tab value="zsh">
+
+```bash
+source /path/to/fil/shell/fil-prompt.sh
+setopt prompt_subst
+PROMPT='$(fil_prompt_info) '$PROMPT
+```
+
+</Tab>
+<Tab value="bash">
+
+```bash
+source /path/to/fil/shell/fil-prompt.sh
+PS1='$(fil_prompt_info) '$PS1
+```
+
+</Tab>
+</Tabs>
+
+## Cost
+
+The workspace name and the trunk are read from the `.fil` file, without running fil. The counters come from `fil status`: like every fil command, it records the state of the files (and only creates an operation if something changed). Thanks to the file cache, this takes about 10 ms on a medium-sized repository; it takes longer on a very large workspace, or if `node_modules` is not in the [`.filignore`](/docs/reference/cli#configuration-files).
+
+To show only the workspace and the trunk, without running fil:
+
+```bash
+export FIL_PROMPT_STATUS=0
+```

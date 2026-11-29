@@ -1,0 +1,66 @@
+---
+title: Prompt du terminal
+description: Voir dans son prompt qu'on est dans un dépôt fil, dans quel workspace, et s'il y a quelque chose à faire.
+---
+
+Comme l'invite de git, `shell/fil-prompt.sh` affiche où vous êtes et dans quel état :
+
+```text
+fil:alice→main ●3 ✖1 ⚠1 ↑1 ↓2
+```
+
+| Signe | Sens | Que faire |
+| --- | --- | --- |
+| `fil:alice→main` | workspace `alice`, qui lande sur `main` | — |
+| `fil:repo` | racine d'un dépôt, hors de tout workspace | `fil workspace add <nom>` |
+| `●3` | fichiers modifiés | `fil diff`, puis `fil ship` |
+| `✖1` | conflits à résoudre | enlever les marqueurs, voir [land](/fr/docs/concepts/land) |
+| `⚠1` | fichiers retenus par le [pare-feu à secrets](/fr/docs/guides/secrets) | retirer le secret |
+| `↑1` | changesets commités, pas encore intégrés | `fil land` (ou `fil ship`) |
+| `↓2` | changesets arrivés sur le trunk depuis votre base | `fil land` |
+| `?` | `fil status` a échoué ici | lancer `fil status` pour voir l'erreur |
+
+Hors d'un dépôt fil, rien ne s'affiche.
+
+## Installation
+
+<Tabs items={['powerlevel10k', 'zsh', 'bash']}>
+<Tab value="powerlevel10k">
+
+Dans `~/.zshrc` :
+
+```bash
+source /chemin/vers/fil/shell/fil-prompt.sh
+```
+
+Puis, dans `~/.p10k.zsh`, ajoutez `fil` à `POWERLEVEL9K_LEFT_PROMPT_ELEMENTS` (à côté de `vcs`). Le segment est orange, et rouge quand il y a un conflit, un secret ou une erreur.
+
+</Tab>
+<Tab value="zsh">
+
+```bash
+source /chemin/vers/fil/shell/fil-prompt.sh
+setopt prompt_subst
+PROMPT='$(fil_prompt_info) '$PROMPT
+```
+
+</Tab>
+<Tab value="bash">
+
+```bash
+source /chemin/vers/fil/shell/fil-prompt.sh
+PS1='$(fil_prompt_info) '$PS1
+```
+
+</Tab>
+</Tabs>
+
+## Coût
+
+Le nom du workspace et le trunk sont lus dans le fichier `.fil`, sans lancer fil. Les compteurs viennent de `fil status` : comme toute commande fil, il enregistre l'état des fichiers (et ne crée une opération que si quelque chose a changé). Grâce au cache des fichiers, c'est de l'ordre de 10 ms sur un dépôt de taille moyenne ; c'est plus long sur un très gros workspace, ou si `node_modules` n'est pas dans le [`.filignore`](/fr/docs/reference/cli#fichiers-de-configuration).
+
+Pour n'afficher que le workspace et le trunk, sans lancer fil :
+
+```bash
+export FIL_PROMPT_STATUS=0
+```

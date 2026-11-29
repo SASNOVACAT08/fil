@@ -1,0 +1,132 @@
+---
+title: Serveur MCP
+description: Brancher fil sur Claude Code, Cursor ou n'importe quel client MCP.
+---
+
+`fil mcp` est un serveur [Model Context Protocol](https://modelcontextprotocol.io) qui parle sur stdio (JSON-RPC 2.0, un message par ligne). Les agents utilisent fil par des outils typés, sans passer par un shell.
+
+## Installation
+
+Le serveur se lance **dans le workspace de l'agent** : c'est ce qui donne son identité à l'agent.
+
+<Tabs items={["Claude Code", ".mcp.json", "Autre dossier"]}>
+<Tab value="Claude Code">
+
+```bash
+cd work/alice
+claude mcp add fil -- fil mcp
+```
+
+</Tab>
+<Tab value=".mcp.json">
+
+```json title="work/alice/.mcp.json"
+{
+  "mcpServers": {
+    "fil": { "command": "fil", "args": ["mcp"] }
+  }
+}
+```
+
+Ajoutez `.mcp.json` à `.filignore` si vous ne voulez pas qu'il soit versionné.
+
+</Tab>
+<Tab value="Autre dossier">
+
+```json
+{ "mcpServers": { "fil": { "command": "fil", "args": ["mcp", "--dir", "/chemin/vers/work/alice"] } } }
+```
+
+</Tab>
+</Tabs>
+
+Le serveur envoie au client des **instructions** (ne jamais lancer git, la boucle claim → ship (ou commit puis land), ce que signifie chaque échec), que le client ajoute au contexte de l'agent.
+
+## Outils
+
+| Outil | Arguments | Lecture seule |
+| --- | --- | --- |
+| `status` | — | |
+| `commit` | `message`, `intent`, `trace`, `meta[]` | |
+| `why` | `path`, `line`, `rev` | ✓ |
+| `trace` | `rev`, `full` | ✓ |
+| `land` | `verify`, `verify_timeout`, `with[]`, `force_claims` | |
+| `ship` | `message`, `intent`, `trace`, `meta[]`, `verify`, `verify_timeout`, `force_claims` (commit puis land) | |
+| `claim` | `paths[]`, `ttl`, `intent` | |
+| `unclaim` | `paths[]` | |
+| `claims` | — | ✓ |
+| `log` | `rev`, `n` | ✓ |
+| `show` | `rev`, `names`, `full` | ✓ |
+| `diff` | `from`, `to`, `names`, `full` | ✓ |
+| `cat` | `rev`, `path` | ✓ |
+| `ls` | `rev` | ✓ |
+| `resolve` | `paths[]` | |
+| `expand` | `paths[]` | |
+| `undo` | `op` | |
+| `oplog` | `n` | ✓ |
+| `review` | `since`, `trunk` | ✓ |
+
+Les outils en lecture seule portent l'annotation `readOnlyHint` : un client peut les autoriser sans demander.
+
+## Comment ça marche
+
+- **Chaque outil est une commande fil.** L'appel est traduit en arguments de ligne de commande et passe par le même code que la CLI, dans le même processus. Le comportement est le même : snapshot automatique, limites par défaut, sortie texte économe en tokens.
+- **Les échecs sont des résultats d'outil**, avec `isError: true`, pour que l'agent les lise et réagisse. Une dernière ligne explique le code de sortie :
+
+```text
+alice: verification failed (exit 1), main not moved
+boom
+[exit 3: verification failed: the trunk did not move]
+```
+
+- Les arguments inconnus sont refusés. Les valeurs qui commencent par `-` ne peuvent pas être prises pour des options.
+- Versions du protocole acceptées : `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`.
+
+## Code mode : `--structured`
+
+En *code mode* ([Cloudflare](https://blog.cloudflare.com/code-mode/), [Anthropic](https://www.anthropic.com/engineering/code-execution-with-mcp)), l'agent n'appelle pas les outils un par un : il écrit du code qui les appelle, et seul le résultat final revient dans son contexte. Il faut alors des résultats que du code peut lire :
+
+```bash
+claude mcp add fil -- fil mcp --structured
+```
+
+- Chaque résultat est un **objet JSON** (`structuredContent`), recopié aussi en texte pour les clients qui ne lisent que le texte.
+- Il contient toujours un champ **`exit`** (0 à 5, comme les [codes de sortie](/fr/docs/reference/cli)), plus un champ `error` en cas d'échec. Une liste est rangée dans `items`. Le contenu brut d'un fichier (`cat`) est dans `text`.
+- **Seul `exit: 1` (une vraie erreur) est marqué `isError`.** Un conflit (2), une vérification ratée (3) ou un claim pris (4) sont des issues normales, que le code teste, pas des exceptions qui l'interrompent.
+
+```ts title="Ce qu'un agent peut écrire en code mode"
+const mine = await fil.claim({ paths: ["src/auth"], intent: "Rewrite login" });
+if (mine.exit === 4) return "src/auth is taken: " + mine.error;
+
+// … modifications …
+await fil.commit({ message: "Rewrite login flow" });
+
+for (let attempt = 0; attempt < 3; attempt++) {
+  const r = await fil.land({ verify: "cargo test" });
+  // empty fields are omitted: no `landed` means nothing was landed
+  if (r.exit === 0) return `landed ${(r.workspaces[0].landed ?? []).length} changeset(s)`;
+  if (r.exit === 3) return "tests fail on merged code:\n" + r.workspaces[0].verify.output;
+  if (r.exit === 2) {
+    const files = r.workspaces[0].conflicts;   // à résoudre, puis on réessaie
+    // … résoudre les fichiers …
+    await fil.commit({ message: `Resolve conflicts in ${files.join(", ")}` });
+  }
+}
+```
+
+Les étapes intermédiaires (les tentatives, les listes de conflits, les sorties de tests) ne passent jamais par le contexte du modèle.
+
+### Schémas de sortie
+
+En mode `--structured`, chaque outil annonce un **`outputSchema`** dans `tools/list`, et chaque résultat le respecte. Une API générée à partir de ces schémas (comme le TypeScript de Cloudflare Code Mode) est donc **typée** : `r.workspaces[0].conflicts` est un `string[]`, `r.exit` un `number`, `risk` vaut `"high" | "medium" | "low"`.
+
+- Seul `exit` est obligatoire : les champs vides sont omis, donc tout le reste est optionnel (`landed?: string[]`).
+- Les objets sont **fermés** (`additionalProperties: false`) : les types générés sont exacts, sans signature d'index.
+- Un test valide chaque résultat des 19 outils contre son schéma (succès, conflit, vérification ratée, erreur), donc un champ ajouté sans être déclaré fait échouer les tests.
+- `cat` renvoie toujours `{"text": …}`, même si le fichier lu est lui-même du JSON.
+
+En mode texte, aucun schéma n'est annoncé, puisqu'il n'y a pas de résultat structuré.
+
+<Callout title="MCP ou CLI ?">
+  Un agent qui a un shell peut aussi utiliser la CLI directement : le résultat est le même. Le serveur MCP sert aux clients sans shell, ou quand on veut des outils typés et des permissions outil par outil.
+</Callout>

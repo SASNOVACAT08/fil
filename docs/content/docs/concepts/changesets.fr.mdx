@@ -1,0 +1,63 @@
+---
+title: Changesets et refs
+description: L'unité de l'historique, comment on la nomme, et comment les refs avancent.
+---
+
+## Un changeset, c'est une liste de fichiers modifiés
+
+Un commit git pointe vers un arbre complet. Un **changeset** fil ne contient que les fichiers qui ont changé par rapport à son **premier parent**, sur le modèle de Scion :
+
+```json
+{
+  "parents": ["4479c78d…"],
+  "changes": {
+    "src/auth.rs": { "blob": "9f2c…", "kind": "file" },
+    "old.txt": null
+  },
+  "author": "alice",
+  "time": 1795828000,
+  "message": "Rotate keys weekly",
+  "provenance": { "workspace": "alice" }
+}
+```
+
+- `null` signifie que le fichier est supprimé.
+- `kind` vaut `file`, `exec`, `symlink` ou `gitlink` (un sous-module git ; le blob contient alors l'identifiant du commit visé).
+- L'identifiant d'un changeset est le **hash BLAKE3** de son contenu sérialisé. Deux changesets identiques ont le même identifiant, ce qui rend l'import idempotent.
+- L'arbre complet d'un changeset se calcule en rejouant les changements le long des premiers parents.
+
+## Provenance
+
+`provenance` est un dictionnaire libre qui dit qui ou quoi a produit le changement :
+
+| Clé | Posée par | Sens |
+| --- | --- | --- |
+| `workspace` | `fil commit` | le workspace (l'agent) qui a écrit le changement |
+| `git.commit` | `fil import` | le commit git d'origine |
+| `conflicts` | `fil land` | les chemins en conflit que ce changeset a résolus ; `fil review` le signale |
+| `intent` | `fil commit --intent`, ou les claims | pourquoi ce changement ([le pourquoi](/fr/docs/guides/why)) |
+| `trace` | `fil commit --trace` | l'empreinte du transcript de l'agent, stocké avec le changeset |
+| `verify.cmd`, `verify.tree`, `verify.ms` | `fil land --verify` | l'attestation de vérification |
+| autres clés | `fil commit --meta clé=valeur` | libre : modèle, session, ticket… |
+
+## Conflits
+
+Un changeset peut porter un champ `conflicts` : pour chaque chemin, les trois versions `base`, `ours` et `theirs`. Seules les **copies de travail** en ont : `commit` et `land` refusent tant qu'il en reste. Voir [Land et conflits](/fr/docs/concepts/land).
+
+## Nommer une révision
+
+Partout où une commande attend une révision :
+
+| Forme | Exemple | Sens |
+| --- | --- | --- |
+| nom de ref | `main`, `api` | la tête de ce trunk |
+| release | `v1.2`, `release.v1.2` | le changeset de cette [release](/fr/docs/guides/releases) |
+| `@` | `@` | la copie de travail du workspace courant |
+| hash ou préfixe | `4479c78d` | au moins 4 caractères hexadécimaux, sans ambiguïté |
+| `~N` | `main~3`, `@~1` | le N-ième premier parent |
+
+## Refs
+
+Une ref est un nom qui pointe vers un changeset : un trunk (`main`, `api`…), la copie de travail d'un workspace (`ws.alice`) ou une [release](/fr/docs/guides/releases) (`release.v1.2`), la seule ref qui ne bouge jamais. Une ref ne bouge que par **compare-and-swap** : « passe de X à Y, seulement si tu vaux encore X ». Elle ne pointe jamais vers un changeset absent. Plusieurs refs peuvent bouger ensemble, de façon atomique (voir [land multi-trunks](/fr/docs/concepts/land#plusieurs-trunks-dun-coup)).
+
+Comme chez Scion, on évite les branches : on travaille dans des workspaces, et on n'a que quelques trunks.

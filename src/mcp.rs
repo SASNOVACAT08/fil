@@ -121,6 +121,8 @@ fn output_schema(tool: &str) -> Value {
             m.as_object_mut().unwrap().remove("parents");
             m
         }
+        "blame" => json!({"path": ty("string"), "lines": ty("integer"), "ranges": arr(obj(json!({"start": ty("integer"), "end": ty("integer"),
+            "id": ty("string"), "author": ty("string"), "time": ty("integer"), "title": ty("string"), "intent": ty("string"), "committed": ty("boolean")})))}),
         "trace" => json!({"id": ty("string"), "trace": ty("string"), "text": ty("string"), "lines_cut": ty("integer")}),
         "ls" => json!({"items": arr(obj(json!({"path": ty("string"), "kind": ty("string"), "blob": ty("string")})))}),
         "resolve" => json!({"remaining": strs()}),
@@ -149,6 +151,8 @@ fn tools() -> Vec<Tool> {
                                   "meta": list("Extra provenance as key=value, e.g. model=…")}), required: &["message"] },
         Tool { name: "why", description: "Which changeset wrote a file or line, its intent, and the transcript lines about it.", command: &["why"], positional: &["path", "line"], read_only: true,
             properties: || json!({"path": s("File path"), "line": int("Line number (omit for the file's last change)"), "rev": s(REV)}), required: &["path"] },
+        Tool { name: "blame", description: "Which changeset wrote each line of a file, as ranges of lines (then `why` for one line's intent and transcript).", command: &["blame"], positional: &["path"], read_only: true,
+            properties: || json!({"path": s("File path"), "rev": s(REV)}), required: &["path"] },
         Tool { name: "trace", description: "The transcript kept with a changeset.", command: &["trace"], positional: &["rev"], read_only: true,
             properties: || json!({"rev": s(REV), "full": flag("Don't cut long transcripts")}), required: &["rev"] },
         Tool { name: "land", description: "Rebase your commits onto the trunk and move it. Also brings in others' work.", command: &["land"], positional: &[], read_only: false,
@@ -167,7 +171,7 @@ fn tools() -> Vec<Tool> {
             properties: || json!({"paths": list("Claims to release")}), required: &[] },
         Tool { name: "claims", description: "Active claims of every agent.", command: &["claims"], positional: &[], read_only: true, properties: || json!({}), required: &[] },
         Tool { name: "log", description: "History of a revision, newest first.", command: &["log"], positional: &["rev"], read_only: true,
-            properties: || json!({"rev": s(REV), "n": int("How many (default 20, 0 = all)")}), required: &[] },
+            properties: || json!({"rev": s(REV), "n": int("How many (default 20, 0 = all)"), "path": s("Only the changesets that changed this file, or a file in this directory")}), required: &[] },
         Tool { name: "show", description: "A changeset: metadata and diff against its parent.", command: &["show"], positional: &["rev"], read_only: true,
             properties: || json!({"rev": s("Revision (default: your working copy @)"), "names": flag("Only list changed paths"), "full": flag("Don't cut long diffs")}), required: &[] },
         Tool { name: "diff", description: "What changed: your uncommitted work by default, or between two revisions.", command: &["diff"], positional: &["from", "to"], read_only: true,

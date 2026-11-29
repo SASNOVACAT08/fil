@@ -229,7 +229,7 @@ fn every_structured_result_matches_its_output_schema() {
         .iter()
         .map(|t| (t["name"].as_str().unwrap().to_string(), t["outputSchema"].clone()))
         .collect();
-    assert_eq!(schemas.len(), 19);
+    assert_eq!(schemas.len(), 20);
     let mut id = 10;
     let mut call = |c: &mut Client, tool: &str, args: Value| -> Value {
         id += 1;
@@ -265,6 +265,8 @@ fn every_structured_result_matches_its_output_schema() {
     let w = call(&mut c, "why", json!({"path": "src/a.rs", "line": 1, "rev": "main"}));
     assert_eq!((w["intent"].clone(), w["excerpt"][0].clone()), (json!("show why"), json!("edited src/a.rs")));
     assert_eq!(call(&mut c, "trace", json!({"rev": "main"}))["text"], "edited src/a.rs\n");
+    assert_eq!(call(&mut c, "blame", json!({"path": "src/a.rs", "rev": "main"}))["ranges"][0]["intent"], "show why");
+    assert_eq!(call(&mut c, "log", json!({"path": "src/a.rs", "n": 1}))["changesets"][0]["title"], "a3");
     call(&mut c, "review", json!({"since": "all"}));
 
     // Conflict, resolution, failed verification, undo and a plain error.

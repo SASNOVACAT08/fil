@@ -52,7 +52,7 @@ Une commande de git que fil n'a pas (`add`, `checkout`, `branch`, `merge`, `reba
 
 | Commande | Description |
 | --- | --- |
-| `fil log [rev=main] [-n 20]` | historique des premiers parents, du plus récent au plus ancien ; `-n 0` pour tout |
+| `fil log [rev=main] [-n 20] [--path P]` | historique des premiers parents, du plus récent au plus ancien ; `-n 0` pour tout ; `--path` garde les changesets qui ont modifié un fichier, ou un fichier d'un dossier |
 | `fil show [rev] [--names] [--full]` | un changeset et son diff par rapport à son premier parent ; par défaut `@` dans un workspace, sinon `main` |
 | `fil diff [from] [to] [--names] [--full]` | ce qui a changé ; sans argument, le travail pas encore commité (du parent de `@` à `@`) ; `to` vaut `@` par défaut (`main` hors d'un workspace), `from` le parent de `to` |
 | `fil ls [rev=main]` | liste des fichiers à une révision |
@@ -70,6 +70,7 @@ Un diff de plus de 1 000 lignes est coupé ; une dernière ligne `… patch cut:
 | `fil status` | modifications (`A`, `M`, `D`, `T`), conflits (`C`), secrets retenus (`X`), puis `ahead N` (commits pas encore intégrés) et `behind N` (changesets arrivés sur le trunk depuis votre base) ; rien du tout si tout est à jour |
 | `fil commit -m <message> [--intent <texte>] [--trace <fichier>] [--meta k=v]...` | fige la copie de travail, avec son [pourquoi](/fr/docs/guides/why) ; refusé s'il reste des conflits, des secrets, ou s'il n'y a rien à committer |
 | `fil why <path> [line] [--rev R]` | quel changeset a écrit ce fichier ou cette ligne, son intention et l'extrait du transcript |
+| `fil blame <path> [--rev R]` | quel changeset a écrit chaque ligne, par plages : `lignes  changeset  auteur  titre` (`@` pour les lignes pas encore committées) |
 | `fil trace <rev> [--full]` | le transcript gardé avec un changeset |
 | `fil land [--with <workspace>]... [--verify <cmd>] [--verify-timeout 10m] [--force-claims]` | rebase et intègre sur le trunk, de façon atomique avec les workspaces passés à `--with`. Avec `--verify`, la commande tourne d'abord sur l'arbre fusionné. Codes **2** (conflit), **3** (vérification échouée), **4** (chemin réclamé) |
 | `fil ship -m <message> [options de commit] [options de land]` | `commit` (s'il y a des changements) puis `land`, en une commande : la façon habituelle de mettre son travail sur le trunk. Mêmes options et mêmes codes que les deux commandes ; s'il n'y a rien de nouveau sur le disque, les commits déjà faits partent quand même |

@@ -472,6 +472,16 @@ fn why_traces_a_line_back_to_its_intent_and_transcript() {
     fs::write(b.join("f.txt"), "# numbers\none\ntwo\nthree\nfour\n").unwrap();
     assert_eq!(fil(&b, &["why", "f.txt", "5"])["committed"], false);
 
+    // Blame: every line at once, as ranges; log --path: only the changesets that touched the file.
+    let bl = fil(&b, &["blame", "f.txt"]);
+    let ranges: Vec<(u64, u64, &str, bool)> = bl["ranges"].as_array().unwrap().iter()
+        .map(|r| (r["start"].as_u64().unwrap(), r["end"].as_u64().unwrap(), r["title"].as_str().unwrap_or(""), r["committed"].as_bool().unwrap())).collect();
+    assert_eq!(&ranges[..3], [(1, 1, "Header", true), (2, 3, "seed", true), (4, 4, "Add three", true)]);
+    assert_eq!((ranges[3].0, ranges[3].3), (5, false), "the uncommitted line");
+    let titles = |v: Value| -> Vec<String> { v["changesets"].as_array().into_iter().flatten().map(|c| c["title"].as_str().unwrap().to_string()).collect() };
+    assert_eq!(titles(fil(&r, &["log", "--path", "f.txt"])), ["Header", "Add three", "seed"]);
+    assert!(titles(fil(&r, &["log", "--path", "nope"])).is_empty());
+
     // Provenance can't be faked, and a transcript with a secret is refused.
     fil(&b, &["unclaim"]);
     assert_eq!(raw(&b, &["commit", "-m", "x", "--meta", "verify.cmd=cargo test"]).status.code(), Some(1));

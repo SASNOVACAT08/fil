@@ -6,7 +6,7 @@ description: Ce que fil ne fait pas encore, ou fait de façon simplifiée.
 | Limite | Impact | Piste |
 | --- | --- | --- |
 | Chaque commande liste tous les fichiers du workspace (sans relire ceux qui n'ont pas changé) | grandit avec le nombre de fichiers | surveillance du système de fichiers |
-| `why`, clone et premier push parcourent tout l'historique | `why` : 4 s pour une ligne vieille de 100 000 changesets | index de l'historique par chemin (phase 4) |
+| Clone et premier push parcourent tout l'historique ; le premier `why`, `blame` ou `log --path` aussi (il construit l'index par chemin) | environ 1,5 s pour 54 000 changesets la première fois, puis quelques dizaines de ms | — |
 | Un merge importé de git dans la partie à envoyer fait comparer les historiques entiers | `push`, `pull` plus lents dans ce cas | numéros de génération |
 | `repack` se lance à la main | sans lui, le stockage grossit d'un fichier par objet | déclenchement automatique, fusion progressive des packs |
 | `repack` garde aussi les objets que plus rien ne référence | un peu de place perdue | ramasse-miettes |

@@ -52,7 +52,7 @@ A git command that fil does not have (`add`, `checkout`, `branch`, `merge`, `reb
 
 | Command | Description |
 | --- | --- |
-| `fil log [rev=main] [-n 20]` | first-parent history, newest first; `-n 0` for everything |
+| `fil log [rev=main] [-n 20] [--path P]` | first-parent history, newest first; `-n 0` for everything; `--path` keeps the changesets that changed a file, or a file in a directory |
 | `fil show [rev] [--names] [--full]` | a changeset and its diff against its first parent; `@` by default in a workspace, otherwise `main` |
 | `fil diff [from] [to] [--names] [--full]` | what changed; with no argument, the work not yet committed (from the parent of `@` to `@`); `to` defaults to `@` (`main` outside a workspace), `from` to the parent of `to` |
 | `fil ls [rev=main]` | list of files at a revision |
@@ -70,6 +70,7 @@ A diff of more than 1,000 lines is cut; a final `… patch cut: N more lines` li
 | `fil status` | changes (`A`, `M`, `D`, `T`), conflicts (`C`), held-back secrets (`X`), then `ahead N` (commits not yet landed) and `behind N` (changesets that reached the trunk since your base); nothing at all if everything is up to date |
 | `fil commit -m <message> [--intent <text>] [--trace <file>] [--meta k=v]...` | freezes the working copy, with its [why](/docs/guides/why); refused if conflicts or secrets remain, or if there is nothing to commit |
 | `fil why <path> [line] [--rev R]` | which changeset wrote this file or this line, its intent and the transcript excerpt |
+| `fil blame <path> [--rev R]` | which changeset wrote each line, as ranges: `lines  changeset  author  title` (`@` for lines not committed yet) |
 | `fil trace <rev> [--full]` | the transcript kept with a changeset |
 | `fil land [--with <workspace>]... [--verify <cmd>] [--verify-timeout 10m] [--force-claims]` | rebases and lands on the trunk, atomically with the workspaces passed to `--with`. With `--verify`, the command first runs on the merged tree. Codes **2** (conflict), **3** (verification failed), **4** (path claimed) |
 | `fil ship -m <message> [commit options] [land options]` | `commit` (if there are changes) then `land`, in one command: the usual way to put your work on the trunk. Same options and same codes as both commands; if there is nothing new on disk, commits already made are landed anyway |

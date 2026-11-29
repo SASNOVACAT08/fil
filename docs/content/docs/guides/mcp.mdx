@@ -49,13 +49,14 @@ The server sends the client **instructions** (never run git, the claim → ship 
 | `status` | — | |
 | `commit` | `message`, `intent`, `trace`, `meta[]` | |
 | `why` | `path`, `line`, `rev` | ✓ |
+| `blame` | `path`, `rev` | ✓ |
 | `trace` | `rev`, `full` | ✓ |
 | `land` | `verify`, `verify_timeout`, `with[]`, `force_claims` | |
 | `ship` | `message`, `intent`, `trace`, `meta[]`, `verify`, `verify_timeout`, `force_claims` (commit then land) | |
 | `claim` | `paths[]`, `ttl`, `intent` | |
 | `unclaim` | `paths[]` | |
 | `claims` | — | ✓ |
-| `log` | `rev`, `n` | ✓ |
+| `log` | `rev`, `n`, `path` | ✓ |
 | `show` | `rev`, `names`, `full` | ✓ |
 | `diff` | `from`, `to`, `names`, `full` | ✓ |
 | `cat` | `rev`, `path` | ✓ |
@@ -122,7 +123,7 @@ In `--structured` mode, each tool advertises an **`outputSchema`** in `tools/lis
 
 - Only `exit` is required: empty fields are omitted, so everything else is optional (`landed?: string[]`).
 - Objects are **closed** (`additionalProperties: false`): the generated types are exact, with no index signature.
-- A test validates every result of the 19 tools against its schema (success, conflict, failed verification, error), so a field added without being declared makes the tests fail.
+- A test validates every result of the 20 tools against its schema (success, conflict, failed verification, error), so a field added without being declared makes the tests fail.
 - `cat` always returns `{"text": …}`, even if the file read is itself JSON.
 
 In text mode, no schema is advertised, since there is no structured result.

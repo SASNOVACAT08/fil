@@ -49,13 +49,14 @@ Le serveur envoie au client des **instructions** (ne jamais lancer git, la boucl
 | `status` | — | |
 | `commit` | `message`, `intent`, `trace`, `meta[]` | |
 | `why` | `path`, `line`, `rev` | ✓ |
+| `blame` | `path`, `rev` | ✓ |
 | `trace` | `rev`, `full` | ✓ |
 | `land` | `verify`, `verify_timeout`, `with[]`, `force_claims` | |
 | `ship` | `message`, `intent`, `trace`, `meta[]`, `verify`, `verify_timeout`, `force_claims` (commit puis land) | |
 | `claim` | `paths[]`, `ttl`, `intent` | |
 | `unclaim` | `paths[]` | |
 | `claims` | — | ✓ |
-| `log` | `rev`, `n` | ✓ |
+| `log` | `rev`, `n`, `path` | ✓ |
 | `show` | `rev`, `names`, `full` | ✓ |
 | `diff` | `from`, `to`, `names`, `full` | ✓ |
 | `cat` | `rev`, `path` | ✓ |
@@ -122,7 +123,7 @@ En mode `--structured`, chaque outil annonce un **`outputSchema`** dans `tools/l
 
 - Seul `exit` est obligatoire : les champs vides sont omis, donc tout le reste est optionnel (`landed?: string[]`).
 - Les objets sont **fermés** (`additionalProperties: false`) : les types générés sont exacts, sans signature d'index.
-- Un test valide chaque résultat des 19 outils contre son schéma (succès, conflit, vérification ratée, erreur), donc un champ ajouté sans être déclaré fait échouer les tests.
+- Un test valide chaque résultat des 20 outils contre son schéma (succès, conflit, vérification ratée, erreur), donc un champ ajouté sans être déclaré fait échouer les tests.
 - `cat` renvoie toujours `{"text": …}`, même si le fichier lu est lui-même du JSON.
 
 En mode texte, aucun schéma n'est annoncé, puisqu'il n'y a pas de résultat structuré.

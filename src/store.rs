@@ -622,7 +622,7 @@ impl Store {
         let mut chain = vec![];
         let mut cur = Some(id.to_string());
         while let Some(h) = cur {
-            if let Some(cached) = self.cached_tree(&h) {
+            if let Some(cached) = self.read_cache("trees", &h) {
                 tree = cached;
                 break;
             }
@@ -635,22 +635,55 @@ impl Store {
         for (i, cs) in chain.iter().enumerate().rev() {
             apply(&mut tree, &cs.changes);
             if i == 1 && let Some(parent) = &keep {
-                let _ = self.cache_tree(parent, &tree); // a cache that can't be written is only slower
+                let _ = self.write_cache("trees", parent, &tree, SNAPSHOTS_KEPT); // a cache that can't be written is only slower
             }
         }
         Ok(tree)
     }
 
-    fn tree_cache(&self, id: &str) -> PathBuf {
-        self.root.join("cache/trees").join(id)
+    /// Changesets on `id`'s first-parent chain that changed `path` or a file under it, newest first.
+    /// Read from a per-path index cached like trees, so the cost is the changes since the last cache.
+    pub fn path_history(&self, id: &str, path: &str) -> Result<Vec<Hash>> {
+        let mut ix = PathIndex::default();
+        let mut chain = vec![];
+        let mut cur = Some(id.to_string());
+        while let Some(h) = cur {
+            if let Some(cached) = self.read_cache("paths", &h) {
+                ix = cached;
+                break;
+            }
+            let cs = self.changeset(&h)?;
+            cur = cs.parents.first().cloned();
+            chain.push((h, cs.changes.into_keys().collect::<Vec<_>>()));
+        }
+        let keep = chain.len() > SNAPSHOT_EVERY;
+        for (i, (h, paths)) in chain.into_iter().enumerate().rev() {
+            let at = ix.chain.len() as u32;
+            ix.chain.push(h);
+            for p in paths {
+                ix.paths.entry(p).or_default().push(at);
+            }
+            if i == 1 && keep {
+                let _ = self.write_cache("paths", ix.chain.last().unwrap(), &ix, INDEXES_KEPT);
+            }
+        }
+        let dir = format!("{}/", path.trim_end_matches('/'));
+        let mut at: Vec<u32> = ix.paths.get(path).into_iter().chain(ix.paths.range(dir.clone()..).take_while(|(p, _)| p.starts_with(&dir)).map(|(_, v)| v)).flatten().copied().collect();
+        at.sort_unstable_by(|a, b| b.cmp(a));
+        at.dedup();
+        Ok(at.into_iter().map(|i| ix.chain[i as usize].clone()).collect())
+    }
+
+    fn cache_path(&self, kind: &str, id: &str) -> PathBuf {
+        self.root.join("cache").join(kind).join(id)
     }
 
     /// `None` if absent or damaged: the caller replays history instead.
-    fn cached_tree(&self, id: &str) -> Option<Tree> {
+    fn read_cache<T: serde::de::DeserializeOwned>(&self, kind: &str, id: &str) -> Option<T> {
         if !is_hash(id) {
             return None; // parent ids can come from a pushed changeset: never use them as paths unchecked
         }
-        let raw = fs::read(self.tree_cache(id)).ok()?;
+        let raw = fs::read(self.cache_path(kind, id)).ok()?;
         let (sum, body) = raw.split_at_checked(32)?;
         if sum != checksum(id, body) {
             return None;
@@ -658,15 +691,16 @@ impl Store {
         serde_json::from_slice(&zstd::decode_all(body).ok()?).ok()
     }
 
-    fn cache_tree(&self, id: &str, tree: &Tree) -> Result<()> {
-        let body = zstd::encode_all(&serde_json::to_vec(tree)?[..], 1)?;
-        let path = self.tree_cache(id);
+    /// Writes a cache entry and keeps only the `kept` newest of its kind.
+    fn write_cache<T: Serialize>(&self, kind: &str, id: &str, value: &T, kept: usize) -> Result<()> {
+        let body = zstd::encode_all(&serde_json::to_vec(value)?[..], 1)?;
+        let path = self.cache_path(kind, id);
         let dir = path.parent().unwrap();
         fs::create_dir_all(dir)?;
         self.write_atomic(&path, &[&checksum(id, &body)[..], &body].concat())?;
-        let mut kept: Vec<_> = fs::read_dir(dir)?.filter_map(|e| Some((e.as_ref().ok()?.metadata().ok()?.modified().ok()?, e.ok()?.path()))).collect();
-        kept.sort_by(|a, b| b.cmp(a));
-        for (_, old) in kept.into_iter().skip(SNAPSHOTS_KEPT) {
+        let mut all: Vec<_> = fs::read_dir(dir)?.filter_map(|e| Some((e.as_ref().ok()?.metadata().ok()?.modified().ok()?, e.ok()?.path()))).collect();
+        all.sort_by(|a, b| b.cmp(a));
+        for (_, old) in all.into_iter().skip(kept) {
             let _ = fs::remove_file(old);
         }
         Ok(())
@@ -778,6 +812,16 @@ pub fn status(old: Option<&Entry>, new: Option<&Entry>) -> char {
 const SNAPSHOT_EVERY: usize = 128;
 // shortcut: keeps the 16 newest cached trees; reading much older history replays further.
 const SNAPSHOTS_KEPT: usize = 16;
+// shortcut: an index holds the whole chain (a few MB at 100,000 changesets), so few are kept.
+const INDEXES_KEPT: usize = 4;
+
+/// Per-path history of one first-parent chain: `chain` oldest first, and for each path the
+/// positions in `chain` of the changesets that changed it, in increasing order.
+#[derive(Serialize, Deserialize, Default)]
+struct PathIndex {
+    chain: Vec<Hash>,
+    paths: BTreeMap<String, Vec<u32>>,
+}
 
 fn checksum(id: &str, body: &[u8]) -> [u8; 32] {
     *blake3::Hasher::new().update(id.as_bytes()).update(body).finalize().as_bytes()
@@ -973,15 +1017,34 @@ mod tests {
         let ids = chain(&s, None, 300);
         let (head, parent) = (&ids[299], &ids[298]);
         let first = s.tree(head).unwrap();
-        assert!(s.tree_cache(parent).exists(), "a long replay caches the parent's tree");
-        assert!(!s.tree_cache(head).exists());
+        assert!(s.cache_path("trees", parent).exists(), "a long replay caches the parent's tree");
+        assert!(!s.cache_path("trees", head).exists());
         assert_eq!(s.tree(head).unwrap(), first);
         fs::remove_dir_all(s.root.join("cache")).unwrap();
         assert_eq!(s.tree(head).unwrap(), first, "same tree with and without the cache");
-        let mut raw = fs::read(s.tree_cache(parent)).unwrap();
+        let mut raw = fs::read(s.cache_path("trees", parent)).unwrap();
         *raw.last_mut().unwrap() ^= 1;
-        fs::write(s.tree_cache(parent), raw).unwrap();
+        fs::write(s.cache_path("trees", parent), raw).unwrap();
         assert_eq!(s.tree(head).unwrap(), first, "a damaged cache is not trusted");
+    }
+
+    #[test]
+    fn path_history_matches_a_full_walk_with_and_without_the_index() {
+        let s = temp_store("pathindex");
+        let mut ids = chain(&s, None, 300);
+        let walk = |ids: &[Hash], p: &str| -> Vec<Hash> { ids.iter().rev().filter(|h| s.changeset(h).unwrap().changes.contains_key(p)).cloned().collect() };
+        assert_eq!(s.path_history(&ids[299], "f3").unwrap(), walk(&ids, "f3"));
+        assert!(s.cache_path("paths", &ids[298]).exists(), "a long replay caches the parent's index");
+        ids.extend(chain(&s, Some(ids[299].clone()), 5));
+        let blob = s.put(b"x").unwrap().0;
+        let changes = BTreeMap::from([("d/x".to_string(), Some(Entry { blob, kind: Kind::File }))]);
+        ids.push(s.put_changeset(&Changeset { parents: vec![ids.last().unwrap().clone()], changes, ..cs(9) }).unwrap());
+        let head = ids.last().unwrap();
+        assert_eq!(s.path_history(head, "f3").unwrap(), walk(&ids, "f3"), "the cached index plus the changes since");
+        assert_eq!(s.path_history(head, "d").unwrap(), std::slice::from_ref(head), "a directory's history is its files'");
+        assert!(s.path_history(head, "f").unwrap().is_empty(), "f is not a directory of f3");
+        fs::remove_dir_all(s.root.join("cache")).unwrap();
+        assert_eq!(s.path_history(head, "f3").unwrap(), walk(&ids, "f3"), "same without the cache");
     }
 
     #[test]

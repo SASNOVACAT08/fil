@@ -6,7 +6,7 @@ description: What fil does not do yet, or does in a simplified way.
 | Limit | Impact | Way forward |
 | --- | --- | --- |
 | Every command lists all the files in the workspace (without rereading unchanged ones) | grows with the number of files | file system watching |
-| `why`, clone and the first push walk the whole history | `why`: 4 s for a line 100,000 changesets old | per-path history index (phase 4) |
+| Clone and the first push walk the whole history; so does the first `why`, `blame` or `log --path` (it builds the per-path index) | about 1.5 s for 54,000 changesets the first time, then tens of ms | — |
 | A merge imported from git in the part to send makes fil compare whole histories | `push`, `pull` slower in that case | generation numbers |
 | `repack` is run by hand | without it, storage grows by one file per object | automatic triggering, incremental pack merging |
 | `repack` also keeps objects nothing references anymore | a little wasted space | garbage collector |

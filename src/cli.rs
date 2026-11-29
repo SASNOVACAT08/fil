@@ -81,6 +81,13 @@ enum Cmd {
         #[arg(long)]
         rev: Option<String>,
     },
+    /// Which changeset wrote each line of a file, as ranges of lines
+    Blame {
+        path: String,
+        /// Revision to look from (default: @ in a workspace, else main)
+        #[arg(long)]
+        rev: Option<String>,
+    },
     /// First-parent history, newest first
     Log {
         #[arg(default_value = "main")]
@@ -88,6 +95,9 @@ enum Cmd {
         /// How many changesets (0 = all)
         #[arg(short = 'n', default_value_t = 20)]
         limit: usize,
+        /// Only the changesets that changed this file, or a file in this directory
+        #[arg(long)]
+        path: Option<String>,
     },
     /// A changeset and its diff against its first parent
     Show {
@@ -356,6 +366,13 @@ pub fn main() {
     }
 }
 
+/// The revision `why` and `blame` look from (default: @ in a workspace, else main), and the working copy if any.
+fn look_from(s: &Store, rev: Option<String>) -> Result<(String, Option<String>)> {
+    let wc = if s.workspace.is_some() { Some(s.resolve("@")?) } else { None };
+    let rev = rev.unwrap_or_else(|| if wc.is_some() { "@".into() } else { "main".into() });
+    Ok((s.resolve(&rev)?, wc))
+}
+
 /// What to type instead of a git command that fil doesn't have.
 fn git_habit(cmd: &str) -> Option<&'static str> {
     Some(match cmd {
@@ -363,7 +380,7 @@ fn git_habit(cmd: &str) -> Option<&'static str> {
         "checkout" | "switch" | "branch" | "worktree" => "one workspace per task replaces branches: `fil workspace add <name>`, then work in that folder",
         "merge" | "rebase" | "sync" | "update" | "fetch" => "`fil land` rebases your work on the trunk and moves the trunk; with nothing to land it brings in the others' work",
         "reset" | "restore" | "revert" | "stash" => "`fil undo` reverts the last operation (again to redo), `fil oplog` lists them. To drop a file's changes: `fil cat @~1 <path> > <path>`",
-        "blame" | "annotate" => "`fil why <path> <line>` says which changeset wrote a line, and why",
+        "annotate" => "`fil blame <path>` says which changeset wrote each line, `fil why <path> <line>` why",
         "rm" | "mv" => "delete or move the file with your usual tools: fil records it at the next command",
         _ => return None,
     })
@@ -577,12 +594,8 @@ fn run_cmd(s: &Store, cmd: Cmd, as_json: bool, out: &mut impl Write) -> Result<(
             emit(out, cli.json, v, &text.join("\n"))
         }
         Cmd::Why { path, line, rev } => {
-            let rev = rev.unwrap_or_else(|| if s.workspace.is_some() { "@".into() } else { "main".into() });
-            let wc = match &s.workspace {
-                Some(_) => Some(s.resolve("@")?),
-                None => None,
-            };
-            let w = why::why(s, &s.resolve(&rev)?, &path, line, wc.as_deref())?;
+            let (rev, wc) = look_from(s, rev)?;
+            let w = why::why(s, &rev, &path, line, wc.as_deref())?;
             let mut text = vec![format!("changeset\t{}", sid(&w.id)), format!("author\t{}", w.author), format!("time\t{}", iso(w.time)), format!("title\t{}", w.title)];
             if !w.committed {
                 text.push("note\tnot committed yet: only in this working copy".into());
@@ -604,6 +617,20 @@ fn run_cmd(s: &Store, cmd: Cmd, as_json: bool, out: &mut impl Write) -> Result<(
                 }
             }
             emit(out, cli.json, json!(w), &text.join("\n"))
+        }
+        Cmd::Blame { path, rev } => {
+            let (rev, wc) = look_from(s, rev)?;
+            let b = why::blame(s, &rev, &path, wc.as_deref())?;
+            let text: Vec<String> = b
+                .ranges
+                .iter()
+                .map(|r| {
+                    let lines = if r.start == r.end { r.start.to_string() } else { format!("{}-{}", r.start, r.end) };
+                    let id = if r.committed { sid(&r.id) } else { "@" }; // not committed yet
+                    format!("{lines}\t{id}\t{}\t{}", r.author, r.title)
+                })
+                .collect();
+            emit(out, cli.json, json!(b), &text.join("\n"))
         }
         Cmd::Trace { rev, full } => {
             let id = s.resolve(&rev)?;
@@ -657,20 +684,30 @@ fn run_cmd(s: &Store, cmd: Cmd, as_json: bool, out: &mut impl Write) -> Result<(
             let text = format!("imported {} commits, {} blobs; {ref_name} -> {}", st.commits, st.blobs, sid(&st.tip));
             emit(out, cli.json, json!(st), &text)
         }
-        Cmd::Log { rev, limit } => {
+        Cmd::Log { rev, limit, path } => {
             if rev == "main" && s.get_ref("main")?.is_none() {
                 bail!("main has no changesets yet: commit and land from a workspace (fil workspace add <name>)");
             }
-            let mut next = Some(s.resolve(&rev)?);
             let mut items = vec![];
-            while let Some(id) = next.clone() {
-                if limit != 0 && items.len() >= limit {
-                    break;
+            let more = if let Some(p) = &path {
+                let ids = s.path_history(&s.resolve(&rev)?, p)?;
+                let n = if limit == 0 { ids.len() } else { limit.min(ids.len()) };
+                for id in &ids[..n] {
+                    items.push((id.clone(), s.changeset(id)?));
                 }
-                let cs = s.changeset(&id)?;
-                next = cs.parents.first().cloned();
-                items.push((id, cs));
-            }
+                ids.len() > n
+            } else {
+                let mut next = Some(s.resolve(&rev)?);
+                while let Some(id) = next.clone() {
+                    if limit != 0 && items.len() >= limit {
+                        break;
+                    }
+                    let cs = s.changeset(&id)?;
+                    next = cs.parents.first().cloned();
+                    items.push((id, cs));
+                }
+                next.is_some()
+            };
             if cli.json {
                 // A list needs the title only; `fil show` has the whole message.
                 let v: Vec<Value> = items
@@ -682,12 +719,12 @@ fn run_cmd(s: &Store, cmd: Cmd, as_json: bool, out: &mut impl Write) -> Result<(
                         v
                     })
                     .collect();
-                return emit(out, true, json!({"changesets": v, "more": next.is_some()}), "");
+                return emit(out, true, json!({"changesets": v, "more": more}), "");
             }
             for (id, cs) in &items {
                 writeln!(out, "{}\t{}\t{}", sid(id), cs.author, cs.message.lines().next().unwrap_or(""))?;
             }
-            if next.is_some() {
+            if more {
                 writeln!(out, "… more (use -n to see further; -n 0 for all)")?;
             }
             Ok(())

@@ -43,6 +43,7 @@ trace	fil trace 3c5cb76f6d67
 
 - `fil why <fichier> <ligne>` remonte l'historique ligne par ligne, en suivant la ligne quand elle se déplace, jusqu'au changeset qui l'a écrite. `line` donne son numéro dans ce changeset.
 - `fil why <fichier>` (sans ligne) donne le dernier changement du fichier.
+- `fil blame <fichier>` fait de même pour toutes les lignes d'un coup, par plages de lignes ; `fil log --path <fichier>` liste tous les changesets qui ont modifié le fichier. Les trois lisent un index de l'historique par chemin gardé dans `.fil/cache`, sans parcourir tout l'historique.
 - L'**extrait** montre jusqu'à 8 lignes du transcript qui mentionnent le fichier (par chemin, sinon par nom). `fil trace <changeset>` affiche le transcript complet (coupé à 1 000 lignes sans `--full`).
 - Dans un workspace, `why` regarde `@` par défaut : une ligne pas encore committée est signalée comme telle (`committed: false`). `--rev main` regarde le trunk.
 - L'attribution suit les premiers parents, comme `fil log` : un merge importé de git est crédité de ce qu'il a apporté.

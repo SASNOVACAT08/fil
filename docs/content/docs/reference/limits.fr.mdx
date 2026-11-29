@@ -18,6 +18,7 @@ description: Ce que fil ne fait pas encore, ou fait de façon simplifiée.
 | Lire plusieurs refs n'en donne pas une image cohérente | sans effet sur la justesse de `land`, vérifiée sous verrou | lecture sous verrous partagés |
 | Import git : `HEAD` seulement, chemins UTF-8, pas de clone partiel | — | import des branches et des tags |
 | Pas d'export vers git | pas de push vers GitHub | phase 5 |
+| `clone --lazy` lit au hub les contenus qu'il n'a pas | hors ligne, un fichier jamais lu ne peut pas être lu ; `why`, `review` et `serve` demandent les contenus un par un | demandes groupées, une commande pour tout récupérer |
 | Le hub de partage n'est pas encore publié | `remote`, `push`, `pull` et `clone` n'ont pas de serveur public à qui parler | publication du hub |
 | `--verify-timeout` tue le shell, pas ses processus enfants | un processus lancé par les tests peut survivre | groupe de processus |
 | Pare-feu à secrets : règles à haute confiance seulement | un mot de passe sans format reconnaissable passe ; l'historique importé de git n'est pas vérifié | règles configurables, vérification à l'import |

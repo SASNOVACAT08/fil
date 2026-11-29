@@ -18,6 +18,7 @@ description: What fil does not do yet, or does in a simplified way.
 | Reading several refs does not give a consistent picture | no effect on the correctness of `land`, which is checked under a lock | reads under shared locks |
 | Git import: `HEAD` only, UTF-8 paths, no partial clone | — | import of branches and tags |
 | No export to git | no push to GitHub | phase 5 |
+| `clone --lazy` reads the contents it doesn't have from the hub | offline, a file never read before can't be read; `why`, `review` and `serve` fetch one content at a time | fetching in batches, a command to fetch everything |
 | The sharing hub is not published yet | `remote`, `push`, `pull` and `clone` have no public server to talk to | hub release |
 | `--verify-timeout` kills the shell, not its child processes | a process started by the tests can survive | process group |
 | Secrets firewall: high-confidence rules only | a password with no recognizable format gets through; history imported from git is not checked | configurable rules, checking on import |

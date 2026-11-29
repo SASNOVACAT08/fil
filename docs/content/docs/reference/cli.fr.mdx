@@ -40,9 +40,9 @@ Une commande de git que fil n'a pas (`add`, `checkout`, `branch`, `merge`, `reba
 | `fil refs` | liste les refs : trunks et `ws.<nom>` |
 | `fil serve [--addr 127.0.0.1:7777]` | lance l'[interface web](/fr/docs/guides/web-ui) en lecture seule |
 | `fil remote add <name> <url> [--token T]` / `fil remote list` | les hubs avec qui partager (serveur de partage, pas encore publié) |
-| `fil push [remote=origin] [--trunk main]` | envoie un trunk au hub (fast-forward seulement) |
+| `fil push [remote=origin] [--trunk main]` | envoie un trunk au hub ; s'il y a avancé, le hub rejoue vos changesets par-dessus et votre trunk prend le résultat ; **code 2** s'ils sont en conflit |
 | `fil pull [remote=origin] [--trunk main]` | récupère un trunk ; les changesets locaux non envoyés sont rejoués par-dessus ; **code 2** s'ils sont en conflit |
-| `fil clone <url> <dir> [--token T]` | copie un dépôt d'un hub dans un nouveau dossier |
+| `fil clone <url> <dir> [--token T] [--lazy]` | copie un dépôt d'un hub dans un nouveau dossier ; `--lazy` ne copie que l'historique, les contenus des fichiers sont demandés au hub à leur première lecture |
 | `fil mcp [--dir D] [--structured]` | lance le [serveur MCP](/fr/docs/guides/mcp) sur stdio, dans le workspace courant ou dans `D` ; `--structured` renvoie du JSON pour le code mode |
 | `fil review [--since 24h] [--trunk main]` | la [revue](/fr/docs/guides/review) classée par risque |
 | `fil release <name> [rev] [--trunk T]` | nomme un changeset déjà sur le trunk (par défaut sa tête) comme [release](/fr/docs/guides/releases), avec les notes depuis la précédente ; une release ne bouge jamais |

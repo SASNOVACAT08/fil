@@ -159,7 +159,7 @@ enum Cmd {
     /// Hubs to share with
     #[command(subcommand)]
     Remote(RemoteCmd),
-    /// Send a trunk to a hub (fast-forward only: pull first if it moved)
+    /// Send a trunk to a hub; if it moved there, the hub replays your changesets on top (exit 2 if they conflict)
     Push {
         #[arg(default_value = "origin")]
         remote: String,
@@ -179,6 +179,9 @@ enum Cmd {
         dir: PathBuf,
         #[arg(long)]
         token: Option<String>,
+        /// Only the history now: file contents are fetched from the hub when first read
+        #[arg(long)]
+        lazy: bool,
     },
     /// Read-only web UI: code, changesets, agents, activity, review
     Serve {
@@ -389,8 +392,8 @@ pub(crate) fn run(cli: Cli, out: &mut impl Write) -> Result<i32> {
         return Ok(0);
     }
     let cwd = std::env::current_dir()?;
-    if let Cmd::Clone { url, dir, token } = &cli.cmd {
-        let (_, pulled) = remote::clone(url, dir, token.as_deref())?;
+    if let Cmd::Clone { url, dir, token, lazy } = &cli.cmd {
+        let (_, pulled) = remote::clone(url, dir, token.as_deref(), *lazy)?;
         let text: Vec<String> = pulled.iter().map(|p| format!("{}\t{}\t{} objects", p.trunk, p.to.as_deref().map_or("-", sid), p.objects)).collect();
         emit(out, cli.json, json!({"cloned": dir, "trunks": pulled}), &text.join("\n"))?;
         return Ok(0);
@@ -466,7 +469,11 @@ fn run_cmd(s: &Store, cmd: Cmd, as_json: bool, out: &mut impl Write) -> Result<(
         }
         Cmd::Push { remote: r, trunk } => {
             let p = remote::push(s, &r, &trunk)?;
-            let text = if p.objects == 0 && p.from.as_deref() == Some(p.to.as_str()) { format!("{trunk}: up to date with {r}") } else { format!("{trunk}: pushed {} objects, {r} now at {}", p.objects, sid(&p.to)) };
+            let text = match () {
+                _ if p.objects == 0 && p.from.as_deref() == Some(p.to.as_str()) => format!("{trunk}: up to date with {r}"),
+                _ if p.rebased > 0 => format!("{trunk}: pushed {} objects, {} changeset(s) replayed on {r}'s newer work, now at {}", p.objects, p.rebased, sid(&p.to)),
+                _ => format!("{trunk}: pushed {} objects, {r} now at {}", p.objects, sid(&p.to)),
+            };
             emit(out, cli.json, json!(p), &text)
         }
         Cmd::Pull { remote: r, trunk } => {

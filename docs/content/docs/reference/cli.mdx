@@ -40,9 +40,9 @@ A git command that fil does not have (`add`, `checkout`, `branch`, `merge`, `reb
 | `fil refs` | lists refs: trunks and `ws.<name>` |
 | `fil serve [--addr 127.0.0.1:7777]` | starts the read-only [web UI](/docs/guides/web-ui) |
 | `fil remote add <name> <url> [--token T]` / `fil remote list` | the hubs to share with (sharing server, not published yet) |
-| `fil push [remote=origin] [--trunk main]` | sends a trunk to the hub (fast-forward only) |
+| `fil push [remote=origin] [--trunk main]` | sends a trunk to the hub; if it moved there, the hub replays your changesets on top and your trunk takes the result; **code 2** if they conflict |
 | `fil pull [remote=origin] [--trunk main]` | fetches a trunk; local changesets not yet sent are replayed on top; **code 2** if they conflict |
-| `fil clone <url> <dir> [--token T]` | copies a repository from a hub into a new directory |
+| `fil clone <url> <dir> [--token T] [--lazy]` | copies a repository from a hub into a new directory; `--lazy` copies only the history, and file contents are fetched from the hub when first read |
 | `fil mcp [--dir D] [--structured]` | starts the [MCP server](/docs/guides/mcp) on stdio, in the current workspace or in `D`; `--structured` returns JSON for code mode |
 | `fil review [--since 24h] [--trunk main]` | the [review](/docs/guides/review), ranked by risk |
 | `fil release <name> [rev] [--trunk T]` | names a changeset already on the trunk (its head by default) as a [release](/docs/guides/releases), with notes since the previous one; a release never moves |

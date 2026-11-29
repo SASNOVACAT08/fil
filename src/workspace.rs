@@ -407,6 +407,8 @@ pub(crate) fn checkout(s: &Store, ws: &Workspace, from: &Tree, to: &Tree) -> Res
             d = x.parent();
         }
     }
+    // A lazy clone gets the missing contents in one request rather than one per file.
+    crate::remote::fetch_missing(s, changes.iter().filter_map(|c| c.2).filter(|e| e.kind != Kind::Gitlink).map(|e| e.blob.clone()))?;
     for (path, _, new) in changes {
         let Some(e) = new.filter(|e| e.kind != Kind::Gitlink) else { continue };
         let p = safe_path(dir, path)?;
@@ -828,7 +830,7 @@ fn result(p: &Plan, landed: bool) -> WsLanded {
 
 /// Replays `chain` onto `onto`, merging each change with what happened there since `base`.
 /// Returns the new ids, or `None` at the first conflict.
-pub(crate) fn rebase(s: &Store, chain: &[Changeset], base: Option<&str>, onto: Option<&str>) -> Result<Option<Vec<Hash>>> {
+pub fn rebase(s: &Store, chain: &[Changeset], base: Option<&str>, onto: Option<&str>) -> Result<Option<Vec<Hash>>> {
     let (mut old, mut new) = (s.tree_of(base)?, s.tree_of(onto)?);
     let mut parent = onto.map(String::from);
     let mut ids = vec![];

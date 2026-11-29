@@ -1,8 +1,8 @@
 //! Sharing through a hub: `fil remote add`, `push`, `pull`, `clone`.
 //!
 //! Objects are content-addressed, so syncing is "send what the other side is missing".
-//! Push: ask the hub which changesets and blobs it lacks, upload them, then move the
-//! trunk there by compare-and-swap (fast-forward only). Pull: ask the hub for everything
+//! Push: ask the hub which changesets and blobs it lacks, upload them, then the hub lands
+//! them: a fast-forward, or a rebase on its side when its trunk moved. Pull: ask the hub for everything
 //! reachable from its trunk that we don't have, then fast-forward (or rebase our
 //! unpushed changesets onto it).
 //!
@@ -20,6 +20,9 @@ use std::path::PathBuf;
 
 /// Uploads are sent in batches of about this many bytes.
 const BATCH: usize = 8 << 20;
+
+/// In a lazy clone, this file names the remote that file contents are fetched from on demand.
+const LAZY: &str = "lazy";
 
 #[derive(Serialize, Deserialize)]
 pub struct Remote {
@@ -114,7 +117,7 @@ impl Client {
         match status {
             401 => bail!("the hub refused the token: {msg} (fil remote add <name> <url> --token …, or FIL_TOKEN)"),
             404 => bail!("not found on the hub: {msg}"),
-            409 => bail!("{msg}"),
+            409 => Err(Diverged(msg).into()), // the trunks diverged: exit code 2
             _ => bail!("hub error {status}: {msg}"),
         }
     }
@@ -223,28 +226,69 @@ pub struct Pushed {
     pub from: Option<Hash>,
     pub to: Hash,
     pub objects: usize,
+    /// Our changesets the hub replayed on top of changesets we didn't have.
+    pub rebased: usize,
 }
 
+/// Sends our trunk to the hub. If the hub's trunk moved meanwhile, the hub rebases our
+/// changesets onto it and our trunk takes the result; if they change the same lines, nothing moves.
 pub fn push(s: &Store, name: &str, trunk: &str) -> Result<Pushed> {
     let c = Client::new(&get(s, name)?)?;
     let local = s.get_ref(trunk)?.with_context(|| format!("no local trunk {trunk:?}"))?;
     let remote = c.refs()?.remove(trunk);
     if remote.as_deref() == Some(local.as_str()) {
-        return Ok(Pushed { trunk: trunk.into(), from: remote, to: local, objects: 0 });
+        return Ok(Pushed { trunk: trunk.into(), from: remote, to: local, objects: 0, rebased: 0 });
     }
-    if let Some(r) = &remote
-        && !s.is_ancestor(r, &local)?
-    {
-        bail!("{trunk} on the hub has changesets you don't have: fil pull first");
+    let ours = match &remote {
+        Some(r) if !s.has(r) => unknown_to_hub(s, &c, &local)?,
+        _ => new_since(s, &local, &remote.iter().cloned().collect())?,
+    };
+    let objects = upload(s, &c, &ours)?;
+    let mut resp = c.post_json(&format!("land/{trunk}"), &json!({"head": local}))?;
+    let landed: Value = resp.body_mut().read_json()?;
+    let head: Hash = serde_json::from_value(landed["head"].clone()).context("bad answer from the hub")?;
+    if head != local {
+        // The hub rebased our work: take its version, so our trunk is the hub's.
+        receive(s, &c, &head)?;
+        s.cas_ref(trunk, Some(&local), &head)?;
     }
-    let ours = new_since(s, &local, &remote.iter().cloned().collect())?;
+    Ok(Pushed { trunk: trunk.into(), from: remote, to: head, objects, rebased: landed["rebased"].as_u64().unwrap_or(0) as usize })
+}
+
+/// Our changesets the hub lacks, down the first-parent line from `head` until it knows one.
+/// For when its trunk is a changeset we've never seen, so we can't compare histories here.
+fn unknown_to_hub(s: &Store, c: &Client, head: &str) -> Result<Vec<(Hash, Changeset)>> {
+    let (mut out, mut cur) = (vec![], Some(head.to_string()));
+    loop {
+        let mut batch = vec![];
+        while batch.len() < 256
+            && let Some(id) = cur.take()
+        {
+            let cs = s.changeset(&id)?;
+            cur = cs.parents.first().cloned();
+            batch.push((id, cs));
+        }
+        if batch.is_empty() {
+            return Ok(out);
+        }
+        let missing: HashSet<Hash> = c.missing(&batch.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>())?.into_iter().collect();
+        let (n, before) = (batch.len(), out.len());
+        out.extend(batch.into_iter().take_while(|(id, _)| missing.contains(id)));
+        if out.len() - before < n {
+            return Ok(out); // reached one the hub has
+        }
+    }
+}
+
+/// Uploads the changesets of `ours` the hub lacks, with their contents. Contents first,
+/// changesets oldest first: the hub never holds a changeset without what it points to.
+fn upload(s: &Store, c: &Client, ours: &[(Hash, Changeset)]) -> Result<usize> {
     let ids: Vec<Hash> = ours.iter().map(|(id, _)| id.clone()).collect();
     let missing: HashSet<Hash> = c.missing(&ids)?.into_iter().collect();
     let mut wanted_blobs: Vec<Hash> = ours.iter().filter(|(id, _)| missing.contains(id)).flat_map(|(_, cs)| blobs(cs).cloned()).collect();
     wanted_blobs.sort();
     wanted_blobs.dedup();
     let missing_blobs = c.missing(&wanted_blobs)?;
-    // Contents first, changesets after, the trunk last: the hub never points at something it lacks.
     let order = missing_blobs.iter().chain(ours.iter().rev().map(|(id, _)| id).filter(|id| missing.contains(*id)));
     let (mut buf, mut objects) = (Vec::new(), 0);
     for id in order {
@@ -258,8 +302,49 @@ pub fn push(s: &Store, name: &str, trunk: &str) -> Result<Pushed> {
     if !buf.is_empty() {
         c.post_bytes("objects", &buf)?;
     }
-    c.post_json(&format!("refs/{trunk}"), &json!({"expected": remote, "new": local}))?;
-    Ok(Pushed { trunk: trunk.into(), from: remote, to: local, objects })
+    Ok(objects)
+}
+
+/// Stores what the hub has reachable from `want` that we lack (no file contents in a lazy clone).
+fn receive(s: &Store, c: &Client, want: &str) -> Result<usize> {
+    let have: Vec<Hash> = s.refs()?.into_values().collect();
+    let blobs = !s.root().join(LAZY).exists();
+    let resp = c.post_json("fetch", &json!({"want": want, "have": have, "blobs": blobs}))?;
+    let mut n = 0;
+    read_frames(resp.into_body().into_reader(), |data| {
+        s.put(&data)?; // content-addressed: whatever the hub sends, it's stored under its own hash
+        n += 1;
+        Ok(())
+    })?;
+    s.changeset(want).context("the hub didn't send the trunk's changeset")?;
+    Ok(n)
+}
+
+/// In a lazy clone, gets from the hub those of `ids` not stored here. Returns how many arrived:
+/// always 0 in a full repository.
+pub fn fetch_missing(s: &Store, ids: impl IntoIterator<Item = Hash>) -> Result<usize> {
+    let Ok(name) = fs::read_to_string(s.root().join(LAZY)) else { return Ok(0) };
+    let mut want: Vec<Hash> = ids.into_iter().filter(|h| !s.has(h)).collect();
+    want.sort();
+    want.dedup();
+    if want.is_empty() {
+        return Ok(0);
+    }
+    let c = Client::new(&get(s, name.trim())?)?;
+    let mut got = 0;
+    for chunk in want.chunks(5000) {
+        let resp = c.post_json("get", &json!({"ids": chunk}))?;
+        read_frames(resp.into_body().into_reader(), |data| {
+            let h = blake3::hash(&data).to_hex().to_string();
+            if chunk.binary_search(&h).is_err() {
+                bail!("the hub sent object {h}, which wasn't asked for");
+            }
+            s.put(&data)?;
+            got += 1;
+            Ok(())
+        })?;
+    }
+    Ok(got)
 }
 
 #[derive(Serialize, Debug)]
@@ -280,14 +365,7 @@ pub fn pull(s: &Store, name: &str, trunk: &str) -> Result<Pulled> {
     if local.as_deref() == Some(remote.as_str()) {
         return Ok(result);
     }
-    let have: Vec<Hash> = s.refs()?.into_values().collect();
-    let resp = c.post_json("fetch", &json!({"want": remote, "have": have}))?;
-    read_frames(resp.into_body().into_reader(), |data| {
-        s.put(&data)?; // content-addressed: whatever the hub sends, it's stored under its own hash
-        result.objects += 1;
-        Ok(())
-    })?;
-    s.changeset(&remote).context("the hub didn't send the trunk's changeset")?;
+    result.objects = receive(s, &c, &remote)?;
     let new = match &local {
         None => remote.clone(),
         Some(l) => {
@@ -329,10 +407,14 @@ pub fn pull(s: &Store, name: &str, trunk: &str) -> Result<Pulled> {
 }
 
 /// A new repository in `dir` with `url` as `origin`, and every trunk of the hub pulled.
-pub fn clone(url: &str, dir: &std::path::Path, token: Option<&str>) -> Result<(Store, Vec<Pulled>)> {
+/// `lazy`: only the history comes now; file contents are fetched when first read.
+pub fn clone(url: &str, dir: &std::path::Path, token: Option<&str>, lazy: bool) -> Result<(Store, Vec<Pulled>)> {
     fs::create_dir_all(dir)?;
     let s = Store::init(dir)?;
     add(&s, "origin", url, token)?;
+    if lazy {
+        s.write_atomic(&s.root().join(LAZY), b"origin")?;
+    }
     let trunks: Vec<String> = Client::new(&get(&s, "origin")?)?.refs()?.into_keys().collect();
     let pulled = trunks.iter().map(|t| pull(&s, "origin", t)).collect::<Result<Vec<_>>>()?;
     Ok((s, pulled))

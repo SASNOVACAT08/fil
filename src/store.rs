@@ -137,6 +137,15 @@ pub struct Store {
     pub workspace: Option<Workspace>,
     /// Open packs; `None` until first needed.
     packs: Mutex<Option<Vec<Arc<Pack>>>>,
+    backing: Option<Arc<dyn Backing>>,
+}
+
+/// Where objects not on this disk are kept, for a server whose disk is only a cache
+/// (denim with its objects in S3). Objects read from it are kept here afterwards.
+pub trait Backing: Send + Sync {
+    fn has(&self, h: &str) -> bool;
+    /// `None` when it doesn't have the object.
+    fn get(&self, h: &str) -> Result<Option<Vec<u8>>>;
 }
 
 /// A pack and where in it an object is.
@@ -158,7 +167,12 @@ impl Store {
     }
 
     fn new(root: PathBuf, workspace: Option<Workspace>) -> Store {
-        Store { root, workspace, packs: Mutex::default() }
+        Store { root, workspace, packs: Mutex::default(), backing: None }
+    }
+
+    pub fn with_backing(mut self, b: Arc<dyn Backing>) -> Store {
+        self.backing = Some(b);
+        self
     }
 
     /// Finds the repository from `start`: a `.fil` directory, or a `.fil` file
@@ -193,8 +207,13 @@ impl Store {
         Ok(Store::new(root, None))
     }
 
-    /// Whether the object is in the store.
+    /// Whether the object is in the store (or in its backing).
     pub fn has(&self, h: &str) -> bool {
+        self.has_here(h) || (is_hash(h) && self.backing.as_ref().is_some_and(|b| b.has(h)))
+    }
+
+    /// Whether the object is on this disk.
+    pub fn has_here(&self, h: &str) -> bool {
         is_hash(h) && (self.obj_path(h).exists() || matches!(self.in_pack(h, true), Ok(Some(_))))
     }
 
@@ -279,7 +298,7 @@ impl Store {
     }
 
     /// Write to tmp then rename, so readers never see a partial file.
-    pub(crate) fn write_atomic(&self, dest: &Path, data: &[u8]) -> Result<()> {
+    pub fn write_atomic(&self, dest: &Path, data: &[u8]) -> Result<()> {
         let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
         let tmp = self.root.join("tmp").join(format!("{}-{n}", std::process::id()));
         let fail = |e: std::io::Error| anyhow::Error::from(e).context(format!("writing {} (is the repository writable?)", dest.display()));
@@ -322,7 +341,12 @@ impl Store {
     }
 
     pub fn get(&self, h: &str) -> Result<Vec<u8>> {
-        let stored = self.stored(h).with_context(|| format!("object {h} is unreadable or corrupt"))?;
+        let stored = match self.stored(h) {
+            // A lazy clone asks its hub for the contents it skipped.
+            Err(_) if !self.has_here(h) && self.fill(h)? => self.stored(h),
+            r => r,
+        };
+        let stored = stored.with_context(|| format!("object {h} is unreadable or corrupt"))?;
         let data = if stored.chunked {
             let mut d = Vec::new();
             for c in stored.data.split(|&b| b == b'\n').filter(|c| !c.is_empty()) {
@@ -338,6 +362,17 @@ impl Store {
             bail!("object {h} is corrupt");
         }
         Ok(data)
+    }
+
+    /// Brings a missing object here: from the backing, or from a lazy clone's hub.
+    fn fill(&self, h: &str) -> Result<bool> {
+        let Some(b) = &self.backing else { return Ok(crate::remote::fetch_missing(self, [h.to_string()])? > 0) };
+        let Some(data) = b.get(h)? else { return Ok(false) };
+        if blake3::hash(&data).to_hex().as_str() != h {
+            bail!("object {h} is corrupt in the backing store");
+        }
+        self.put(&data)?;
+        Ok(true)
     }
 
     fn get_plain(&self, h: &str) -> Result<Vec<u8>> {

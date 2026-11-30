@@ -36,6 +36,7 @@ A git command that fil does not have (`add`, `checkout`, `branch`, `merge`, `reb
 | --- | --- |
 | `fil init` | creates an empty repository (`.fil/`) in the current directory |
 | `fil import <git_dir> [--ref main]` | imports the history of a git repository's `HEAD` into a trunk |
+| `fil export <git_dir> [--rev main] [--branch main] [--push <remote>]` | writes a trunk into a git branch (creates a bare repository if missing), then optionally `git push`es it |
 | `fil repack [--all]` | groups objects into a [pack](/docs/concepts/storage#packs), much smaller on disk; `--all` also merges existing packs |
 | `fil refs` | lists refs: trunks and `ws.<name>` |
 | `fil serve [--addr 127.0.0.1:7777]` | starts the read-only [web UI](/docs/guides/web-ui) |

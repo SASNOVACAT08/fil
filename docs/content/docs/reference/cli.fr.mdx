@@ -36,6 +36,7 @@ Une commande de git que fil n'a pas (`add`, `checkout`, `branch`, `merge`, `reba
 | --- | --- |
 | `fil init` | crée un dépôt vide (`.fil/`) dans le dossier courant |
 | `fil import <git_dir> [--ref main]` | importe l'histoire de `HEAD` d'un dépôt git vers un trunk |
+| `fil export <git_dir> [--rev main] [--branch main] [--push <remote>]` | écrit un trunk dans une branche git (crée un dépôt nu s'il n'existe pas), puis la `git push` si demandé |
 | `fil repack [--all]` | regroupe les objets dans un [pack](/fr/docs/concepts/storage#packs), beaucoup plus petit sur le disque ; `--all` fusionne aussi les packs existants |
 | `fil refs` | liste les refs : trunks et `ws.<nom>` |
 | `fil serve [--addr 127.0.0.1:7777]` | lance l'[interface web](/fr/docs/guides/web-ui) en lecture seule |

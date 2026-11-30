@@ -1,6 +1,6 @@
 ---
-title: Importing a git repository
-description: Bring over the history of an existing git repository, and what is verified.
+title: Importing and exporting git
+description: Bring over the history of a git repository, send it back to GitHub, and what is verified.
 ---
 
 ```bash
@@ -35,4 +35,22 @@ After a large import, [`fil repack`](/docs/concepts/storage#packs) greatly reduc
 - Only the history of `HEAD` is imported, not other branches or tags.
 - A partial (shallow) git clone is rejected, because parents are missing.
 - Paths that are not UTF-8 are rejected.
-- Exporting to git is not possible yet, so there is no push to GitHub: it is planned in the [roadmap](/docs/roadmap).
+
+## Exporting to git
+
+```bash
+git clone --bare git@github.com:me/my-repo.git my-repo.git
+fil import my-repo.git
+# … agents work and land …
+fil export my-repo.git --push origin    # trunk main → branch main, then git push
+fil export out.git --rev web --branch web   # a new bare repository
+```
+
+fil writes the changesets with a single `git fast-import`.
+
+- **Imported history keeps its git ids**: a changeset whose `git.commit` exists in the target repository, with the same parents, is not rewritten. Exporting back into the repository you imported from, the push is a fast-forward.
+- **Only new changesets are sent**: `<git-dir>/fil-map` remembers which commit each changeset became.
+- **Commits made on the git side are not overwritten**: if the branch has moved in a way that doesn't contain the export, `fil export` fails and the branch stays as it was.
+- A branch checked out in a working tree is refused, as `git push` does: export into a bare repository or another `--branch`.
+
+The tests export the same repository back into its clone (ids kept, push is a fast-forward), then into a new repository, and compare the tree of every commit with fil's.

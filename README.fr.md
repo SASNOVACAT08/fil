@@ -48,7 +48,7 @@ Deux agents qui modifient la même ligne obtiennent un conflit qu'on résout dan
 - **`fil mcp`** : un serveur MCP pour Claude Code, Cursor et les autres.
 - **`fil serve`** : une interface web locale (code, changesets, agents en direct).
 - **`shell/fil-prompt.sh`** : le workspace et son état dans le prompt (zsh, bash, powerlevel10k).
-- **`fil import`** : reprend l'historique d'un dépôt git.
+- **`fil import`** / **`fil export`** : reprend l'historique d'un dépôt git, et le renvoie (`--push` vers GitHub).
 
 ## Documentation
 
@@ -70,4 +70,4 @@ scripts/chaos.sh target/release/fil /tmp/fil-chaos    # chaos testing
 
 ## État
 
-fil est un prototype : le format de stockage peut encore changer, et il n'y a pas encore d'export vers git. Voir les [limites connues](docs/content/docs/reference/limits.fr.mdx) et la [feuille de route](docs/content/docs/roadmap.fr.mdx).
+fil est un prototype : le format de stockage peut encore changer. Voir les [limites connues](docs/content/docs/reference/limits.fr.mdx) et la [feuille de route](docs/content/docs/roadmap.fr.mdx).

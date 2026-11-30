@@ -1,6 +1,6 @@
 ---
-title: Importer un dépôt git
-description: Reprendre l'historique d'un dépôt git existant, et ce qui est vérifié.
+title: Importer et exporter git
+description: Reprendre l'historique d'un dépôt git, le renvoyer vers GitHub, et ce qui est vérifié.
 ---
 
 ```bash
@@ -35,4 +35,22 @@ Après un gros import, [`fil repack`](/fr/docs/concepts/storage#packs) réduit f
 - Seule l'histoire de `HEAD` est importée, pas les autres branches ni les tags.
 - Un clone partiel de git (shallow) est refusé, car il manque des parents.
 - Les chemins qui ne sont pas en UTF-8 sont refusés.
-- On ne peut pas encore exporter vers git, donc pas de push vers GitHub : c'est prévu dans la [feuille de route](/fr/docs/roadmap).
+
+## Exporter vers git
+
+```bash
+git clone --bare git@github.com:moi/mon-depot.git mon-depot.git
+fil import mon-depot.git
+# … les agents travaillent et font land …
+fil export mon-depot.git --push origin    # trunk main → branche main, puis git push
+fil export out.git --rev web --branch web     # un nouveau dépôt nu
+```
+
+fil écrit les changesets avec un seul `git fast-import`.
+
+- **L'histoire importée garde ses ids git** : un changeset dont le `git.commit` existe dans le dépôt cible, avec les mêmes parents, n'est pas réécrit. En exportant vers le dépôt d'où vient l'import, le push est un fast-forward.
+- **Seuls les nouveaux changesets sont envoyés** : `<git-dir>/fil-map` retient quel commit chaque changeset est devenu.
+- **Les commits faits côté git ne sont pas écrasés** : si la branche a avancé d'une façon qui ne contient pas l'export, `fil export` échoue et la branche reste telle quelle.
+- Une branche extraite dans un répertoire de travail est refusée, comme le fait `git push` : exportez vers un dépôt nu ou une autre `--branch`.
+
+Les tests exportent le même dépôt vers son clone (ids conservés, push en fast-forward), puis vers un nouveau dépôt, et comparent l'arbre de chaque commit avec celui de fil.

@@ -2,6 +2,7 @@
 
 pub mod claims;
 pub mod cli;
+pub mod export;
 pub mod import;
 pub mod mcp;
 pub mod merge;

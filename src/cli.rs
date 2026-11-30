@@ -8,7 +8,7 @@ use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use crate::store::{self, Changeset, Entry, Store, Tree};
-use crate::{claims, import, mcp, pack, release, remote, review, secrets, web, why, workspace};
+use crate::{claims, export, import, mcp, pack, release, remote, review, secrets, web, why, workspace};
 
 #[derive(Parser)]
 #[command(name = "fil", version, about = "Version control built for LLM agents")]
@@ -165,6 +165,18 @@ enum Cmd {
         git_dir: PathBuf,
         #[arg(long = "ref", default_value = "main")]
         ref_name: String,
+    },
+    /// Write a trunk's history into a git repository (a bare one is created if missing), e.g. to push it to GitHub
+    Export {
+        git_dir: PathBuf,
+        #[arg(long, default_value = "main")]
+        rev: String,
+        /// Git branch to write
+        #[arg(long, default_value = "main")]
+        branch: String,
+        /// Then git push the branch to this git remote or URL
+        #[arg(long)]
+        push: Option<String>,
     },
     /// Hubs to share with
     #[command(subcommand)]
@@ -683,6 +695,12 @@ fn run_cmd(s: &Store, cmd: Cmd, as_json: bool, out: &mut impl Write) -> Result<(
             let st = import::import(&s, &git_dir, &ref_name)?;
             let text = format!("imported {} commits, {} blobs; {ref_name} -> {}", st.commits, st.blobs, sid(&st.tip));
             emit(out, cli.json, json!(st), &text)
+        }
+        Cmd::Export { git_dir, rev, branch, push } => {
+            let e = export::export(s, &rev, &git_dir, &branch, push.as_deref())?;
+            let pushed = e.pushed.as_deref().map_or(String::new(), |r| format!(", pushed to {r}"));
+            let text = format!("exported {} commits ({} kept from git); {branch} -> {}{pushed}", e.commits, e.reused, &e.tip[..12]);
+            emit(out, cli.json, json!(e), &text)
         }
         Cmd::Log { rev, limit, path } => {
             if rev == "main" && s.get_ref("main")?.is_none() {

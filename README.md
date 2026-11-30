@@ -48,7 +48,7 @@ Two agents editing the same line get a conflict they resolve in the file, withou
 - **`fil mcp`**: an MCP server for Claude Code, Cursor and others.
 - **`fil serve`**: a local web UI (code, changesets, live agents).
 - **`shell/fil-prompt.sh`**: the workspace and its state in your prompt (zsh, bash, powerlevel10k).
-- **`fil import`**: brings in the history of a git repository.
+- **`fil import`** / **`fil export`**: brings in the history of a git repository, and sends it back (`--push` to GitHub).
 
 ## Documentation
 
@@ -70,4 +70,4 @@ scripts/chaos.sh target/release/fil /tmp/fil-chaos    # chaos testing
 
 ## Status
 
-fil is a prototype: the storage format may still change, and there is no export to git yet. See the [known limits](docs/content/docs/reference/limits.mdx) and the [roadmap](docs/content/docs/roadmap.mdx).
+fil is a prototype: the storage format may still change. See the [known limits](docs/content/docs/reference/limits.mdx) and the [roadmap](docs/content/docs/roadmap.mdx).
